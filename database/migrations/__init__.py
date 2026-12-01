@@ -43,8 +43,13 @@ def _v3_circuit_blocks(conn: Connection) -> None:
     models.Base.metadata.create_all(conn, tables=tables)
 
 
+def _v4_calculations(conn: Connection) -> None:
+    models.Base.metadata.create_all(conn, tables=[models.CalculationRecord.__table__])
+
+
 MIGRATIONS = [
     (1, _v1_foundation),
     (2, _v2_component_manager),
     (3, _v3_circuit_blocks),
+    (4, _v4_calculations),
 ]

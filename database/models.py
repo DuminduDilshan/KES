@@ -240,3 +240,17 @@ class BlockDependency(Base):
     bundled_relpath: Mapped[str | None] = mapped_column(String(512))
 
     block: Mapped[CircuitBlock] = relationship(back_populates="dependencies")
+
+
+# ----------------------------------------- Module 6: Engineering Calculators
+class CalculationRecord(Base):
+    __tablename__ = "calculations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    calculator: Mapped[str] = mapped_column(String(64), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    inputs_json: Mapped[str] = mapped_column(Text)
+    outputs_json: Mapped[str] = mapped_column(Text)
+    equation: Mapped[str] = mapped_column(Text)
+    assumptions: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
