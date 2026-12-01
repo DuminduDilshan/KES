@@ -49,6 +49,7 @@ class KiCadCLI:
         timeout: float = DEFAULT_TIMEOUT,
         check: bool = False,
         cwd: str | Path | None = None,
+        env: dict[str, str] | None = None,
     ) -> CLIResult:
         cmd = [str(self.path), *[str(a) for a in args]]
         log.info("Running: %s", " ".join(cmd))
@@ -63,6 +64,7 @@ class KiCadCLI:
                 timeout=timeout,
                 check=False,
                 cwd=cwd,
+                env=env,
                 creationflags=_CREATIONFLAGS,
             )
         except subprocess.TimeoutExpired as exc:
