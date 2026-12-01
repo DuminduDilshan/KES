@@ -76,7 +76,24 @@ def detect_raw_issues(inp: RawDetectionInputs) -> list[DependencyIssue]:
         )
 
     # 6. Broken library tables & 10. Duplicate library nicknames
+    used_nicks = {
+        (
+            "sym" if d.kind == DependencyKind.SYMBOL else "fp",
+            d.library_nickname,
+        )
+        for d in inp.dependencies
+        if d.used and d.library_nickname and d.kind in (DependencyKind.SYMBOL, DependencyKind.FOOTPRINT)
+    }
+    used_nick_names = {nick for _kind, nick in used_nicks}
+    proj_tables = {
+        p.resolve()
+        for p in (inp.discovered.symbol_table, inp.discovered.footprint_table)
+        if p is not None
+    }
     for brk in inp.index.broken_entries:
+        is_proj_table = brk.table_path.resolve() in proj_tables
+        if not is_proj_table and brk.nickname and brk.nickname not in used_nick_names:
+            continue
         issues.append(
             DependencyIssue(
                 issue_id="",
@@ -91,6 +108,8 @@ def detect_raw_issues(inp: RawDetectionInputs) -> list[DependencyIssue]:
         )
 
     for kind, nick, plist in inp.index.duplicate_nicknames:
+        if (kind, nick) not in used_nicks:
+            continue
         issues.append(
             DependencyIssue(
                 issue_id="",

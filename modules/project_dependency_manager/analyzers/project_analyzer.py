@@ -14,14 +14,13 @@ from pathlib import Path
 from core import paths
 from core.exceptions import KESError, ParseError
 from core.services.library_importer import safe_extract_zip
+from integrations.kicad_project import is_excluded_dir_part
 from integrations.sexpr import find_children, head, parse_sexpr, scalar_attr, text_of
 from modules.project_dependency_manager.models import (
     DiscoveredProject,
     FileInventoryItem,
     FileRole,
 )
-
-IGNORED_DIRS = {".git", "__pycache__", ".venv", ".pytest_cache", "-backups", "backups"}
 
 EXT_TYPES: dict[str, str] = {
     ".kicad_pro": "project",
@@ -77,7 +76,7 @@ def _walk_hierarchical_sheets(root_sch: Path) -> tuple[list[Path], list[str], se
             tree = parse_sexpr(sch.read_text(encoding="utf-8"))
         except (OSError, ParseError):
             return
-        gv = scalar_attr(tree, "generator_version") or scalar_attr(tree, "version")
+        gv = scalar_attr(tree, "generator_version")
         if gv:
             versions.add(gv)
         for sh in find_children(tree, "sheet"):
@@ -100,7 +99,7 @@ def _inspect_parse_health(path: Path, ftype: str) -> tuple[str, list[str], str]:
             if not isinstance(data, dict):
                 problems.append("Top-level JSON is not an object")
                 return "error", problems, gen_ver
-            return "ok", problems, str(data.get("meta", {}).get("version", ""))
+            return "ok", problems, ""
         if ftype in ("schematic", "pcb", "sym_lib", "fp_lib", "table", "wks"):
             tree = parse_sexpr(path.read_text(encoding="utf-8"))
             expected = {
@@ -114,7 +113,8 @@ def _inspect_parse_health(path: Path, ftype: str) -> tuple[str, list[str], str]:
             if head(tree) not in expected:
                 problems.append(f"Unexpected S-expression header '{head(tree)}'")
                 return "error", problems, gen_ver
-            gen_ver = scalar_attr(tree, "generator_version") or scalar_attr(tree, "version")
+            if ftype in ("schematic", "pcb"):
+                gen_ver = scalar_attr(tree, "generator_version")
             return "ok", problems, gen_ver
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ParseError) as exc:
         return "error", [str(exc)], gen_ver
@@ -148,7 +148,7 @@ def discover_project(
         all_pros = sorted(
             p
             for p in search_root.rglob("*.kicad_pro")
-            if not any(part in IGNORED_DIRS or part.endswith("-backups") for part in p.relative_to(search_root).parts)
+            if not any(is_excluded_dir_part(part) for part in p.relative_to(search_root).parts[:-1])
         )
 
         pro_file: Path | None = None
@@ -198,8 +198,16 @@ def discover_project(
             if len(all_pros) == 1:
                 pro_file = all_pros[0].resolve()
             else:
-                schs = sorted(search_root.rglob("*.kicad_sch"))
-                pcbs = sorted(search_root.rglob("*.kicad_pcb"))
+                schs = sorted(
+                    p
+                    for p in search_root.rglob("*.kicad_sch")
+                    if not any(is_excluded_dir_part(part) for part in p.relative_to(search_root).parts[:-1])
+                )
+                pcbs = sorted(
+                    p
+                    for p in search_root.rglob("*.kicad_pcb")
+                    if not any(is_excluded_dir_part(part) for part in p.relative_to(search_root).parts[:-1])
+                )
                 if not schs and not pcbs:
                     raise KESError(f"No KiCad project, schematic or PCB files found in {src}")
                 missing_context.append("No .kicad_pro file found; discovered standalone design files.")
@@ -241,6 +249,21 @@ def discover_project(
             if p is not None and p.is_file()
         } | sheet_set
 
+        if pro_file is not None and pro_file.is_file():
+            try:
+                pro_data = json.loads(pro_file.read_text(encoding="utf-8"))
+                if isinstance(pro_data, dict):
+                    for sec in ("schematic", "pcbnew"):
+                        wks_ref = (pro_data.get(sec) or {}).get("page_layout_descr_file")
+                        if isinstance(wks_ref, str) and wks_ref.strip():
+                            wks_p = Path(wks_ref.strip())
+                            if not wks_p.is_absolute():
+                                cand_wks = (proj_dir / wks_p).resolve()
+                                if cand_wks.is_file():
+                                    core_required.add(cand_wks)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                pass
+
         inventory: list[FileInventoryItem] = []
         parse_errors: list[str] = []
 
@@ -248,7 +271,7 @@ def discover_project(
             if not f.is_file():
                 continue
             rel_parts = f.relative_to(proj_dir).parts
-            if any(part in IGNORED_DIRS or part.endswith("-backups") for part in rel_parts[:-1]):
+            if any(is_excluded_dir_part(part) for part in rel_parts[:-1]):
                 continue
             rel_posix = f.relative_to(proj_dir).as_posix()
             if f.name in ("sym-lib-table", "fp-lib-table"):

@@ -18,6 +18,8 @@ from modules.project_dependency_manager.exporters.portable_path_rewriter import 
 from modules.project_dependency_manager.exporters.project_exporter import build_export_preview
 from modules.project_dependency_manager.models import (
     AnalysisBundle,
+    DependencyKind,
+    DependencyState,
     ExportConfig,
     PlannedPathRewrite,
 )
@@ -62,6 +64,13 @@ def stage_library_package_export(
         bundle_standard_libs=config.bundle_standard_kicad_libs,
     )
     doc_rewrites = collect_documentation(staging_root, bundle.dependencies)
-    applied = rewrite_portable_paths(staging_root, model_rewrites, doc_rewrites)
+    unused_models = {
+        d.identifier
+        for d in bundle.dependencies
+        if d.kind == DependencyKind.MODEL_3D and not d.used and d.state == DependencyState.NOT_REQUIRED
+    }
+    applied = rewrite_portable_paths(
+        staging_root, model_rewrites, doc_rewrites, unused_model_refs=unused_models
+    )
     write_portable_library_tables(staging_root, sym_libs, fp_dirs)
     return applied

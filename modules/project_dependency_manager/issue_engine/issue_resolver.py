@@ -132,6 +132,12 @@ def approve_dependency_file(
     issue.severity = IssueSeverity.RESOLVED
     issue.blocks_export = False
     _record_audit(db, bundle.discovered.project_name, issue, "approve_file", str(target), reason)
+    for other in bundle.issues:
+        if other is not issue and other.dependency_key == dep.key and other.status == "open":
+            other.status = "resolved"
+            other.severity = IssueSeverity.RESOLVED
+            other.blocks_export = False
+            _record_audit(db, bundle.discovered.project_name, other, "approve_file_companion", str(target), reason)
     classify_issues(bundle.issues, bundle.export_mode, has_board=bundle.discovered.board_file is not None)
     return cmp
 
@@ -144,10 +150,16 @@ def ignore_issue_with_reason(
 ) -> None:
     if not reason or not reason.strip():
         raise KESError("A written engineering reason is required to ignore an issue")
-    issue, _ = _find_issue_and_dep(bundle, issue_id)
+    issue, dep = _find_issue_and_dep(bundle, issue_id)
     issue.status = "ignored"
     issue.blocks_export = False
     _record_audit(db, bundle.discovered.project_name, issue, "ignore", "", reason.strip())
+    if dep is not None:
+        for other in bundle.issues:
+            if other is not issue and other.dependency_key == dep.key and other.status == "open":
+                other.status = "ignored"
+                other.blocks_export = False
+                _record_audit(db, bundle.discovered.project_name, other, "ignore_companion", "", reason.strip())
     classify_issues(bundle.issues, bundle.export_mode, has_board=bundle.discovered.board_file is not None)
 
 
@@ -167,4 +179,11 @@ def mark_dependency_unused(
     issue.severity = IssueSeverity.RESOLVED
     issue.blocks_export = False
     _record_audit(db, bundle.discovered.project_name, issue, "mark_unused", "", reason)
+    if dep is not None:
+        for other in bundle.issues:
+            if other is not issue and other.dependency_key == dep.key and other.status == "open":
+                other.status = "resolved"
+                other.severity = IssueSeverity.RESOLVED
+                other.blocks_export = False
+                _record_audit(db, bundle.discovered.project_name, other, "mark_unused_companion", "", reason)
     classify_issues(bundle.issues, bundle.export_mode, has_board=bundle.discovered.board_file is not None)

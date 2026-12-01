@@ -6,9 +6,10 @@ import os
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -52,6 +53,7 @@ class ExportAndValidationSubPage(QWidget):
         self.get_selected_available = get_selected_available
         self._session: PortablePipelineSession | None = None
         self._last_outcome: ExportOutcome | None = None
+        self._last_project_name: str | None = None
 
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
@@ -136,8 +138,14 @@ class ExportAndValidationSubPage(QWidget):
         self._session = session
         disc = session.bundle.discovered
         default_out = disc.root_dir.parent / f"{disc.project_name}_Portable"
-        if not self.dest_edit.text().strip():
+        if self._last_project_name != disc.project_name or not self.dest_edit.text().strip():
             self.dest_edit.setText(str(default_out))
+            self._last_outcome = None
+            self.status_lbl.setText("Status: Not exported yet.")
+            self.checks_table.setRowCount(0)
+            self.open_dir_btn.setEnabled(False)
+            self.open_html_btn.setEnabled(False)
+        self._last_project_name = disc.project_name
         self.export_btn.setEnabled(True)
         self.refresh_preview()
 
@@ -180,17 +188,37 @@ class ExportAndValidationSubPage(QWidget):
         if cfg.destination_dir is None:
             QMessageBox.warning(self, "Destination required", "Choose an output folder first.")
             return
+        overwrite = False
+        dest = cfg.destination_dir.resolve()
+        src_root = self._session.bundle.discovered.root_dir.resolve()
+        if dest != src_root and src_root not in dest.parents and dest not in src_root.parents:
+            if dest.exists() and any(dest.iterdir()):
+                ans = QMessageBox.question(
+                    self,
+                    "Overwrite existing export?",
+                    f"The destination folder already exists and is not empty:\n{dest}\n\n"
+                    "Do you want to overwrite it with the new portable export?",
+                )
+                if ans != QMessageBox.StandardButton.Yes:
+                    return
+                overwrite = True
+
         cli = None
         if self.ctx.kicad is not None:
             try:
                 cli = self.ctx.cli()
             except KESError:
                 cli = None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            outcome = execute_export(self._session, cfg, cli=cli, db=self.ctx.db)
+            outcome = execute_export(self._session, cfg, cli=cli, db=self.ctx.db, overwrite=overwrite)
         except KESError as exc:
+            QApplication.restoreOverrideCursor()
             QMessageBox.critical(self, "Export blocked / failed", str(exc))
             return
+        finally:
+            while QApplication.overrideCursor() is not None:
+                QApplication.restoreOverrideCursor()
 
         self._last_outcome = outcome
         self.status_lbl.setText(f"Final Status: {outcome.status.value}")

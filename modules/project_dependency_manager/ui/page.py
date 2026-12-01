@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QMessageBox, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QMessageBox, QTabWidget, QVBoxLayout, QWidget
 
 from application.application_context import ApplicationContext
 from application.ui_helpers import make_page_header
@@ -58,6 +59,7 @@ class PortableExporterPage(QWidget):
         self.tabs.addTab(self.deps_sub, "3. Dependencies & Libraries")
         self.tabs.addTab(self.issues_sub, "4. Issues & Resolution")
         self.tabs.addTab(self.export_sub, "5. Export & Validation")
+        self.tabs.currentChanged.connect(lambda _: self._sync_views_after_resolution())
         lay.addWidget(self.tabs, 1)
 
     def run_analysis(self, input_path: Path, selected_project: Path | None = None) -> None:
@@ -73,6 +75,7 @@ class PortableExporterPage(QWidget):
                 cli = None
 
         custom_dirs = [Path(p) for p in self.ctx.settings.custom_library_dirs if p]
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             session = analyze_project_dependencies(
                 input_path,
@@ -84,6 +87,7 @@ class PortableExporterPage(QWidget):
                 extra_env_vars=self.ctx.settings.extra_env_vars,
             )
         except AmbiguousProjectError as exc:
+            QApplication.restoreOverrideCursor()
             self.import_sub.set_candidates(exc.candidates)
             QMessageBox.information(
                 self,
@@ -92,8 +96,12 @@ class PortableExporterPage(QWidget):
             )
             return
         except KESError as exc:
+            QApplication.restoreOverrideCursor()
             QMessageBox.critical(self, "Analysis failed", str(exc))
             return
+        finally:
+            while QApplication.overrideCursor() is not None:
+                QApplication.restoreOverrideCursor()
 
         self._last_input = (input_path, selected_project)
         self.session = session

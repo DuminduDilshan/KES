@@ -37,24 +37,40 @@ def _rewrite_models_in_fp_node(
     model_map: dict[str, str],
     rel_file: str,
     applied: list[PlannedPathRewrite],
+    unused_model_refs: set[str] | None = None,
 ) -> bool:
     changed = False
-    for mnode in find_children(fp_node, "model"):
-        if len(mnode) < 2 or isinstance(mnode[1], list):
-            continue
-        cur = text_of(mnode[1]).strip()
-        new_ref = model_map.get(cur)
-        if new_ref and new_ref != cur and _destination_verified(export_root, new_ref):
-            mnode[1] = Quoted(new_ref)
-            applied.append(
-                PlannedPathRewrite(
-                    target_file=rel_file,
-                    dependency_key=f"model_3d:{cur}",
-                    original_ref=cur,
-                    new_ref=new_ref,
+    unused = unused_model_refs or set()
+    kept: list = []
+    for item in fp_node:
+        if isinstance(item, list) and head(item) == "model" and len(item) >= 2 and not isinstance(item[1], list):
+            cur = text_of(item[1]).strip()
+            if cur in unused:
+                applied.append(
+                    PlannedPathRewrite(
+                        target_file=rel_file,
+                        dependency_key=f"model_3d:{cur}",
+                        original_ref=cur,
+                        new_ref="(removed: marked unused)",
+                    )
                 )
-            )
-            changed = True
+                changed = True
+                continue
+            new_ref = model_map.get(cur)
+            if new_ref and new_ref != cur and _destination_verified(export_root, new_ref):
+                item[1] = Quoted(new_ref)
+                applied.append(
+                    PlannedPathRewrite(
+                        target_file=rel_file,
+                        dependency_key=f"model_3d:{cur}",
+                        original_ref=cur,
+                        new_ref=new_ref,
+                    )
+                )
+                changed = True
+        kept.append(item)
+    if changed:
+        fp_node[:] = kept
     return changed
 
 
@@ -93,6 +109,7 @@ def rewrite_portable_paths(
     export_root: Path,
     model_rewrites: dict[str, str],
     doc_rewrites: dict[str, str],
+    unused_model_refs: set[str] | None = None,
 ) -> list[PlannedPathRewrite]:
     """Apply verified-only `${KIPRJMOD}` rewrites across staged schematics, PCBs & collected libraries."""
     applied: list[PlannedPathRewrite] = []
@@ -105,7 +122,7 @@ def rewrite_portable_paths(
         rel = pcb_file.relative_to(export_root).as_posix()
         dirty = False
         for fp in find_children(tree, "footprint"):
-            if _rewrite_models_in_fp_node(fp, export_root, model_rewrites, rel, applied):
+            if _rewrite_models_in_fp_node(fp, export_root, model_rewrites, rel, applied, unused_model_refs):
                 dirty = True
         if dirty:
             pcb_file.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
@@ -118,7 +135,7 @@ def rewrite_portable_paths(
             if head(tree) not in ("footprint", "module"):
                 continue
             rel = mod_file.relative_to(export_root).as_posix()
-            if _rewrite_models_in_fp_node(tree, export_root, model_rewrites, rel, applied):
+            if _rewrite_models_in_fp_node(tree, export_root, model_rewrites, rel, applied, unused_model_refs):
                 mod_file.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
 
     # 3. Rewrite verified local datasheet/Spice paths in staged `.kicad_sch` files

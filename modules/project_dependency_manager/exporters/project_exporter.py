@@ -59,6 +59,21 @@ def build_export_preview(bundle: AnalysisBundle, config: ExportConfig) -> Export
     resolved_cnt = emb_cnt = missing_cnt = unv_cnt = 0
 
     for dep in bundle.dependencies:
+        if (
+            config.mode != ExportMode.PROJECT_FILES_ONLY
+            and dep.kind == DependencyKind.MODEL_3D
+            and not dep.used
+            and dep.state == DependencyState.NOT_REQUIRED
+        ):
+            planned_rewrites.append(
+                PlannedPathRewrite(
+                    target_file=dep.referencing_files[0] if dep.referencing_files else "",
+                    dependency_key=dep.key,
+                    original_ref=dep.identifier,
+                    new_ref="(removed: marked unused)",
+                )
+            )
+            continue
         if not dep.export_selected:
             continue
         if dep.state in (DependencyState.RESOLVED, DependencyState.COLLECTED):
@@ -75,15 +90,23 @@ def build_export_preview(bundle: AnalysisBundle, config: ExportConfig) -> Export
         if config.mode == ExportMode.PROJECT_FILES_ONLY:
             continue
 
-        if dep.kind == DependencyKind.SYMBOL and dep.state in (DependencyState.RESOLVED, DependencyState.EMBEDDED):
+        if dep.kind == DependencyKind.SYMBOL and dep.state in (
+            DependencyState.RESOLVED,
+            DependencyState.EMBEDDED,
+            DependencyState.COLLECTED,
+        ):
             lib_rel = f"Libraries/Symbols/{dep.library_nickname or 'Project_Symbols'}.kicad_sym"
             if lib_rel not in planned_libs:
                 planned_libs.append(lib_rel)
-        elif dep.kind == DependencyKind.FOOTPRINT and dep.state in (DependencyState.RESOLVED, DependencyState.EMBEDDED):
+        elif dep.kind == DependencyKind.FOOTPRINT and dep.state in (
+            DependencyState.RESOLVED,
+            DependencyState.EMBEDDED,
+            DependencyState.COLLECTED,
+        ):
             fp_rel = f"Libraries/Footprints/{dep.library_nickname or 'Project_Footprints'}.pretty/{dep.item_name}.kicad_mod"
             if fp_rel not in planned_libs:
                 planned_libs.append(fp_rel)
-        elif dep.kind == DependencyKind.MODEL_3D and dep.state == DependencyState.RESOLVED:
+        elif dep.kind == DependencyKind.MODEL_3D and dep.state in (DependencyState.RESOLVED, DependencyState.COLLECTED):
             m_rel = f"Libraries/3D_Models/{dep.item_name}"
             if m_rel not in planned_libs:
                 planned_libs.append(m_rel)
@@ -97,7 +120,7 @@ def build_export_preview(bundle: AnalysisBundle, config: ExportConfig) -> Export
                         new_ref=new_ref,
                     )
                 )
-        elif dep.kind == DependencyKind.DATASHEET and dep.state == DependencyState.RESOLVED:
+        elif dep.kind == DependencyKind.DATASHEET and dep.state in (DependencyState.RESOLVED, DependencyState.COLLECTED):
             d_rel = f"Datasheets/{dep.item_name}"
             if d_rel not in planned_libs:
                 planned_libs.append(d_rel)
@@ -117,12 +140,19 @@ def build_export_preview(bundle: AnalysisBundle, config: ExportConfig) -> Export
         i.severity in (IssueSeverity.HIGH, IssueSeverity.MEDIUM) and i.status == "open"
         for i in bundle.issues
     )
+    ignored_dep_keys = {i.dependency_key for i in bundle.issues if i.status == "ignored" and i.dependency_key}
+    unwaived_missing_cnt = sum(
+        1
+        for d in bundle.dependencies
+        if d.export_selected and d.state == DependencyState.MISSING and d.key not in ignored_dep_keys
+    )
+    has_ignored = any(i.status == "ignored" for i in bundle.issues)
 
     if blocking and not config.allow_partial_export:
         expected = PortabilityStatus.EXPORT_BLOCKED
-    elif blocking or config.mode == ExportMode.PROJECT_FILES_ONLY or missing_cnt > 0:
+    elif blocking or config.mode == ExportMode.PROJECT_FILES_ONLY or unwaived_missing_cnt > 0:
         expected = PortabilityStatus.PARTIAL_EXPORT
-    elif unv_cnt > 0 or has_warnings:
+    elif unv_cnt > 0 or has_warnings or has_ignored:
         expected = PortabilityStatus.PORTABLE_WITH_WARNINGS
     else:
         expected = PortabilityStatus.PORTABLE
@@ -234,7 +264,14 @@ def stage_project_export(
     )
     doc_rewrites = collect_documentation(staging_root, bundle.dependencies)
 
-    # 3. Rewrite verified paths & generate `${KIPRJMOD}` library tables
-    applied = rewrite_portable_paths(staging_root, model_rewrites, doc_rewrites)
+    # 3. Rewrite verified paths, remove unused 3D refs & generate `${KIPRJMOD}` library tables
+    unused_models = {
+        d.identifier
+        for d in bundle.dependencies
+        if d.kind == DependencyKind.MODEL_3D and not d.used and d.state == DependencyState.NOT_REQUIRED
+    }
+    applied = rewrite_portable_paths(
+        staging_root, model_rewrites, doc_rewrites, unused_model_refs=unused_models
+    )
     write_portable_library_tables(staging_root, sym_libs, fp_dirs)
     return applied

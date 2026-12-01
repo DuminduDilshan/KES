@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Callable
 
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -23,9 +24,10 @@ from integrations.kicad_project import KiCadProject, open_in_kicad
 
 
 class ProjectsPage(QWidget):
-    def __init__(self, ctx: ApplicationContext):
+    def __init__(self, ctx: ApplicationContext, navigate: Callable[[str], None] | None = None):
         super().__init__()
         self.ctx = ctx
+        self._navigate = navigate
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
@@ -45,9 +47,12 @@ class ProjectsPage(QWidget):
         self.backup_btn.clicked.connect(self.create_backup)
         self.kicad_btn = QPushButton("Open in KiCad")
         self.kicad_btn.clicked.connect(self.launch_kicad)
+        self.portable_btn = QPushButton("Export Portable Project...")
+        self.portable_btn.clicked.connect(self._open_portable_exporter)
         bar.addWidget(open_btn)
         bar.addWidget(self.backup_btn)
         bar.addWidget(self.kicad_btn)
+        bar.addWidget(self.portable_btn)
         bar.addStretch()
         lay.addLayout(bar)
 
@@ -96,6 +101,7 @@ class ProjectsPage(QWidget):
         enabled = project is not None
         self.backup_btn.setEnabled(enabled)
         self.kicad_btn.setEnabled(enabled)
+        self.portable_btn.setEnabled(enabled and self._navigate is not None)
         if project is None:
             self.summary_label.setText("No project open.")
             return
@@ -127,3 +133,7 @@ class ProjectsPage(QWidget):
             open_in_kicad(self.ctx.current_project, gui)
         except KESError as exc:
             QMessageBox.critical(self, "Cannot launch KiCad", str(exc))
+
+    def _open_portable_exporter(self) -> None:
+        if self._navigate is not None:
+            self._navigate("Portable Exporter")

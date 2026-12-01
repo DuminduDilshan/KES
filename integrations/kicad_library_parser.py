@@ -93,6 +93,7 @@ class ParsedFootprint:
     name: str
     file_path: Path
     library_dir: Path
+    header_name: str = ""
     description: str = ""
     tags: str = ""
     properties: dict[str, str] = field(default_factory=dict)
@@ -173,7 +174,8 @@ def parse_footprint_file(path: str | Path) -> ParsedFootprint:
     tree = parse_sexpr(raw)
     if head(tree) not in ("footprint", "module"):
         raise ParseError(f"Not a KiCad footprint: {fp_path}")
-    name = text_of(tree[1]) if len(tree) >= 2 and not isinstance(tree[1], list) else fp_path.stem
+    header_name = text_of(tree[1]) if len(tree) >= 2 and not isinstance(tree[1], list) else fp_path.stem
+    name = fp_path.stem if fp_path.suffix.lower() == ".kicad_mod" else header_name
     pads: list[str] = []
     for pad in find_children(tree, "pad"):
         if len(pad) >= 2 and not isinstance(pad[1], list):
@@ -186,6 +188,7 @@ def parse_footprint_file(path: str | Path) -> ParsedFootprint:
         name=name,
         file_path=fp_path,
         library_dir=fp_path.parent,
+        header_name=header_name,
         description=scalar_attr(tree, "descr"),
         tags=scalar_attr(tree, "tags"),
         properties=_extract_properties(tree),

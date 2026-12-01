@@ -87,7 +87,7 @@ class SchematicService:
         placed: list[tuple[str, PlacedSymbolInfo]] = []
         missing_fp: list[str] = []
         unannotated: list[str] = []
-        seen_refs: dict[str, int] = defaultdict(int)
+        seen_ref_units: dict[tuple[str, int], int] = defaultdict(int)
 
         for sch in sheets:
             info = inspect_schematic(sch)
@@ -98,12 +98,11 @@ class SchematicService:
                 if "?" in sym.reference:
                     unannotated.append(f"{sch.name}: {sym.reference} ({sym.value})")
                 else:
-                    seen_refs[sym.reference] += 1
-                if sym.on_board if hasattr(sym, "on_board") else True:
-                    if not sym.footprint.strip():
-                        missing_fp.append(f"{sch.name}: {sym.reference} ({sym.value})")
+                    seen_ref_units[(sym.reference, sym.unit)] += 1
+                if sym.on_board and not sym.dnp and not sym.footprint.strip():
+                    missing_fp.append(f"{sch.name}: {sym.reference} ({sym.value})")
 
-        dups = sorted(r for r, cnt in seen_refs.items() if cnt > 1)
+        dups = sorted({ref for (ref, _unit), cnt in seen_ref_units.items() if cnt > 1})
         return SchematicReview(
             sheets=sheets,
             placed_symbols=placed,

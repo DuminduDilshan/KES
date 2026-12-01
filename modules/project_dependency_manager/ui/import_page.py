@@ -106,9 +106,14 @@ class ImportProjectSubPage(QWidget):
         lay.addStretch()
 
         self.ctx.kicad_changed.connect(self._update_kicad)
+        self.ctx.project_changed.connect(self._on_project_changed)
         self._update_kicad(self.ctx.kicad)
         if self.ctx.current_project is not None:
             self.path_edit.setText(str(self.ctx.current_project.project_file))
+
+    def _on_project_changed(self, proj) -> None:
+        if proj is not None:
+            self.set_input_path(proj.project_file)
 
     def _update_kicad(self, inst) -> None:
         self.kicad_lbl.setText(

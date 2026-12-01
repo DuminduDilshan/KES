@@ -16,6 +16,39 @@ from modules.project_dependency_manager.models import (
 )
 
 
+_LOCAL_DOC_EXTS = {
+    ".pdf",
+    ".htm",
+    ".html",
+    ".md",
+    ".txt",
+    ".doc",
+    ".docx",
+    ".odt",
+    ".zip",
+    ".lib",
+    ".cir",
+    ".sp",
+    ".wbk",
+    ".sub",
+    ".mod",
+}
+_EMPTY_DOC_SENTINELS = {"", "~", "none", "n/a", "na", "-", "null", "datasheet"}
+
+
+def is_local_file_reference(raw: str) -> bool:
+    """Return True only when ``raw`` looks like a local file path rather than a URL or bare MPN."""
+    s = raw.strip()
+    low = s.lower()
+    if low in _EMPTY_DOC_SENTINELS:
+        return False
+    if low.startswith(("http://", "https://", "ftp://", "www.", "mailto:")):
+        return False
+    if "/" in s or "\\" in s or "${" in s or "$(" in s:
+        return True
+    return Path(s).suffix.lower() in _LOCAL_DOC_EXTS
+
+
 def extract_model_and_doc_dependencies(
     discovered: DiscoveredProject, sch: SchematicAnalysis, pcb: PCBAnalysis
 ) -> list[DependencyItem]:
@@ -53,9 +86,9 @@ def extract_model_and_doc_dependencies(
     sim_refs: dict[str, list[tuple[str, Path]]] = defaultdict(list)
     for u in sch.uses:
         ds = u.datasheet
-        if ds and ds != "~" and not ds.lower().startswith(("http://", "https://")):
+        if is_local_file_reference(ds):
             ds_refs[ds].append((u.reference, u.sheet_file))
-        if u.sim_library:
+        if is_local_file_reference(u.sim_library):
             sim_refs[u.sim_library].append((u.reference, u.sheet_file))
 
     for raw_ds in sorted(ds_refs.keys()):

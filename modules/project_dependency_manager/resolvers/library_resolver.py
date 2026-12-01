@@ -11,6 +11,7 @@ from core.exceptions import LibraryTableError
 from database.database import Database
 from database.models import FootprintLibrary, Model3D, SymbolLibrary
 from integrations.kicad_library_parser import parse_symbol_library
+from integrations.kicad_project import is_excluded_dir_part
 from integrations.library_tables import FILE_NAME, global_kicad_config_dir, read_library_table
 from modules.project_dependency_manager.models import (
     AvailableLibrary,
@@ -141,17 +142,31 @@ def _scan_directory_into_index(
 ) -> None:
     if not directory.is_dir():
         return
+    plain_fp_dirs: set[Path] = set()
     for p in sorted(directory.rglob("*")):
-        if p.is_dir() and p.suffix.lower() == ".pretty":
-            index.fp_libs.append(
-                IndexedLibrary(p.stem, "fp", p.resolve(), tier, method, source_type, True)
-            )
+        rel_parts = p.relative_to(directory).parts
+        if p.is_dir():
+            if any(is_excluded_dir_part(part) for part in rel_parts):
+                continue
+            if p.suffix.lower() == ".pretty":
+                index.fp_libs.append(
+                    IndexedLibrary(p.stem, "fp", p.resolve(), tier, method, source_type, True)
+                )
         elif p.is_file():
+            if any(is_excluded_dir_part(part) for part in rel_parts[:-1]):
+                continue
             ext = p.suffix.lower()
             if ext == ".kicad_sym":
                 index.sym_libs.append(
                     IndexedLibrary(p.stem, "sym", p.resolve(), tier, method, source_type, True)
                 )
+            elif ext == ".kicad_mod" and p.parent.suffix.lower() != ".pretty":
+                fp_dir = p.parent.resolve()
+                if fp_dir not in plain_fp_dirs:
+                    plain_fp_dirs.add(fp_dir)
+                    index.fp_libs.append(
+                        IndexedLibrary(p.parent.name, "fp", fp_dir, tier, method, source_type, True)
+                    )
             elif ext in (".step", ".stp", ".wrl"):
                 index.model_files.append((tier, method, source_type, p.resolve()))
             elif ext == ".pdf":
@@ -260,15 +275,18 @@ def scan_available_libraries(
             used_fps.setdefault(d.library_nickname, set()).add(d.item_name)
 
     seen: set[tuple[str, Path]] = set()
+    seen_nicks: set[tuple[str, str]] = set()
     available: list[AvailableLibrary] = []
 
-    for lib in index.sym_libs:
+    for lib in sorted(index.sym_libs, key=lambda l: l.tier):
         if not lib.exists or lib.source_type == "kicad_std":
             continue
         key = ("sym", lib.path)
-        if key in seen:
+        nkey = ("sym", lib.nickname)
+        if key in seen or nkey in seen_nicks:
             continue
         seen.add(key)
+        seen_nicks.add(nkey)
         try:
             names = sorted(s.name for s in parse_symbol_library(lib.path))
         except Exception:  # noqa: BLE001
@@ -285,13 +303,15 @@ def scan_available_libraries(
             )
         )
 
-    for lib in index.fp_libs:
+    for lib in sorted(index.fp_libs, key=lambda l: l.tier):
         if not lib.exists or lib.source_type == "kicad_std":
             continue
         key = ("fp", lib.path)
-        if key in seen:
+        nkey = ("fp", lib.nickname)
+        if key in seen or nkey in seen_nicks:
             continue
         seen.add(key)
+        seen_nicks.add(nkey)
         names = sorted(p.stem for p in lib.path.glob("*.kicad_mod"))
         used = sorted(n for n in names if n in used_fps.get(lib.nickname, set()))
         available.append(

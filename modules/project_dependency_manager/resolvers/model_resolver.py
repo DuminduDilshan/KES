@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from modules.project_dependency_manager.models import (
@@ -97,6 +98,24 @@ def resolve_models_and_docs(
                 exact_name_hits.append(p)
             elif p.stem.lower() == want_stem and p not in similar_stem_hits:
                 similar_stem_hits.append(p)
+
+        # Also check sibling models in the expanded parent directory (e.g. .3dshapes)
+        if dep.kind == DependencyKind.MODEL_3D and expanded is not None and expanded.parent.is_dir():
+            want_tokens = {t for t in re.split(r"[_-]+", want_stem) if t}
+            for cand in sorted(expanded.parent.iterdir()):
+                if not cand.is_file() or cand.suffix.lower() not in (".step", ".stp", ".wrl"):
+                    continue
+                cand_res = cand.resolve()
+                if cand_res in exact_name_hits or cand_res in similar_stem_hits:
+                    continue
+                if cand.stem.lower() == want_stem:
+                    similar_stem_hits.append(cand_res)
+                elif want_tokens:
+                    cand_tokens = {t for t in re.split(r"[_-]+", cand.stem.lower()) if t}
+                    if cand_tokens:
+                        ratio = len(want_tokens & cand_tokens) / max(len(want_tokens), len(cand_tokens))
+                        if ratio >= 0.75:
+                            similar_stem_hits.append(cand_res)
 
         cands = exact_name_hits + [p for p in similar_stem_hits if p not in exact_name_hits]
         dep.candidate_paths = cands

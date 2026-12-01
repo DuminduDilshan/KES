@@ -9,6 +9,7 @@ from pathlib import Path
 
 from core import paths
 from integrations.kicad_cli import KiCadCLI
+from integrations.kicad_library_parser import parse_symbol_library
 from modules.project_dependency_manager.models import (
     AnalysisBundle,
     CheckState,
@@ -90,15 +91,23 @@ def run_isolated_kicad_checks(
         sym_dir = relocated / "Libraries" / "Symbols"
         if sym_dir.is_dir():
             for idx, sf in enumerate(sorted(sym_dir.glob("*.kicad_sym"))):
-                res = cli.run(["sym", "export", "svg", "--output", out_dir / f"s_{idx}", sf], env=env)
+                sub_out = out_dir / f"s_{idx}"
+                sub_out.mkdir(parents=True, exist_ok=True)
+                res = cli.run(["sym", "export", "svg", "--output", sub_out, sf], env=env)
                 if not res.ok:
                     lib_failures.append(f"{sf.name}: {res.stderr.strip()}")
+                elif parse_symbol_library(sf) and not any(sub_out.glob("*.svg")):
+                    lib_failures.append(f"{sf.name}: kicad-cli produced 0 symbol SVGs")
         fp_dir = relocated / "Libraries" / "Footprints"
         if fp_dir.is_dir():
             for idx, fd in enumerate(sorted(fp_dir.glob("*.pretty"))):
-                res = cli.run(["fp", "export", "svg", "--output", out_dir / f"f_{idx}", fd], env=env)
+                sub_out = out_dir / f"f_{idx}"
+                sub_out.mkdir(parents=True, exist_ok=True)
+                res = cli.run(["fp", "export", "svg", "--output", sub_out, fd], env=env)
                 if not res.ok:
                     lib_failures.append(f"{fd.name}: {res.stderr.strip()}")
+                elif any(fd.glob("*.kicad_mod")) and not any(sub_out.glob("*.svg")):
+                    lib_failures.append(f"{fd.name}: kicad-cli produced 0 footprint SVGs")
 
         if mode == ExportMode.PROJECT_FILES_ONLY:
             checks.append(ValidationCheck("Isolated clean-env KiCad library check", CheckState.NOT_TESTED, "No bundled libraries in Project-Files-Only mode."))
@@ -142,9 +151,31 @@ def validate_exported_package(
     config: ExportConfig,
     cli: KiCadCLI | None = None,
 ) -> tuple[PortabilityStatus, list[ValidationCheck]]:
+    dep_by_key = {d.key: d for d in bundle.dependencies}
+    allowed_uncollected: set[str] = set()
+    ignored_dep_keys: set[str] = set()
+    for iss in bundle.issues:
+        if iss.status == "ignored":
+            if iss.original_path:
+                allowed_uncollected.add(iss.original_path)
+            if iss.dependency_key:
+                ignored_dep_keys.add(iss.dependency_key)
+                if iss.dependency_key in dep_by_key:
+                    allowed_uncollected.add(dep_by_key[iss.dependency_key].identifier)
+    for dep in bundle.dependencies:
+        if not dep.export_selected or dep.state == DependencyState.NOT_REQUIRED:
+            allowed_uncollected.add(dep.identifier)
+
     checks: list[ValidationCheck] = []
     checks.append(validate_file_integrity(export_root, bundle.dependencies))
-    checks.extend(validate_portable_paths(export_root, config.mode, config.bundle_standard_kicad_libs))
+    checks.extend(
+        validate_portable_paths(
+            export_root,
+            config.mode,
+            config.bundle_standard_kicad_libs,
+            allowed_uncollected_refs=allowed_uncollected,
+        )
+    )
     checks.append(validate_exported_libraries(export_root, config.mode))
     cli_checks = run_isolated_kicad_checks(
         export_root, bundle.discovered.project_name, config.mode, cli
@@ -153,7 +184,10 @@ def validate_exported_package(
 
     any_failed = any(c.state == CheckState.FAILED for c in checks)
     missing_req = any(
-        d.export_selected and d.required_for_mode and d.state == DependencyState.MISSING
+        d.export_selected
+        and d.required_for_mode
+        and d.state == DependencyState.MISSING
+        and d.key not in ignored_dep_keys
         for d in bundle.dependencies
     )
     cli_not_tested = cli is None
@@ -165,9 +199,13 @@ def validate_exported_package(
     elif cli_not_tested:
         # Spec §14: Only report Fully portable when required checks pass; untested != passed!
         status = PortabilityStatus.PORTABLE_WITH_WARNINGS
-    elif any(c.state == CheckState.WARNING for c in checks) or any(
-        i.status == "open" and i.severity in (IssueSeverity.HIGH, IssueSeverity.MEDIUM)
-        for i in bundle.issues
+    elif (
+        bool(ignored_dep_keys)
+        or any(c.state == CheckState.WARNING for c in checks)
+        or any(
+            i.status == "open" and i.severity in (IssueSeverity.HIGH, IssueSeverity.MEDIUM)
+            for i in bundle.issues
+        )
     ):
         status = PortabilityStatus.PORTABLE_WITH_WARNINGS
     else:

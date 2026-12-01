@@ -6,10 +6,12 @@ import shutil
 import uuid
 from pathlib import Path
 
+from sqlalchemy import select
+
 from core import paths
 from core.exceptions import KESError
 from database.database import Database
-from database.models import PortableExportRecord
+from database.models import PortableExportRecord, Project, ValidationReport
 from integrations.kicad_cli import KiCadCLI
 from modules.project_dependency_manager.analyzers.footprint_analyzer import (
     extract_footprint_dependencies,
@@ -44,10 +46,12 @@ from modules.project_dependency_manager.issue_engine.issue_detector import (
 )
 from modules.project_dependency_manager.models import (
     AnalysisBundle,
+    DependencyState,
     ExportConfig,
     ExportMode,
     ExportOutcome,
     ExportPreview,
+    PortabilityStatus,
 )
 from modules.project_dependency_manager.reports.csv_report import write_issues_csv
 from modules.project_dependency_manager.reports.html_report import write_html_report
@@ -167,6 +171,7 @@ def execute_export(
     config: ExportConfig,
     cli: KiCadCLI | None = None,
     db: Database | None = None,
+    overwrite: bool = False,
 ) -> ExportOutcome:
     """Stages 10–14 of §10: Collect in temp workspace, Rewrite, Validate, Report & Package."""
     if config.destination_dir is None:
@@ -175,10 +180,23 @@ def execute_export(
     bundle = session.bundle
     bundle.export_mode = config.mode
     dest_dir = Path(config.destination_dir).resolve()
-    if dest_dir.exists() and any(dest_dir.iterdir()):
+    src_root = bundle.discovered.root_dir.resolve()
+    if dest_dir == src_root or src_root in dest_dir.parents or dest_dir in src_root.parents:
+        raise KESError("Export destination cannot be inside or contain the original source project directory")
+    if dest_dir.exists() and any(dest_dir.iterdir()) and not overwrite:
         raise KESError(f"Export destination directory already exists and is non-empty: {dest_dir}")
-    if dest_dir == bundle.discovered.root_dir.resolve():
-        raise KESError("Export destination cannot be the original source project directory")
+
+    # Reset any prior collection fields when re-exporting on the same session
+    for dep in bundle.dependencies:
+        if dep.state == DependencyState.COLLECTED:
+            dep.state = (
+                DependencyState.RESOLVED
+                if (dep.resolved_path is not None and dep.resolved_path.is_file())
+                else DependencyState.EMBEDDED
+            )
+            dep.export_rel_path = ""
+            dep.sha256 = ""
+            dep.size_bytes = 0
 
     work_dir = paths.staging_dir() / f"pdm_export_{uuid.uuid4().hex[:8]}" / dest_dir.name
     try:
@@ -210,7 +228,10 @@ def execute_export(
         # Move verified package to final destination
         dest_dir.parent.mkdir(parents=True, exist_ok=True)
         if dest_dir.exists():
-            dest_dir.rmdir()
+            if overwrite:
+                shutil.rmtree(dest_dir)
+            else:
+                dest_dir.rmdir()
         shutil.move(str(work_dir), str(dest_dir))
     finally:
         shutil.rmtree(work_dir.parent, ignore_errors=True)
@@ -237,6 +258,31 @@ def execute_export(
                     manifest_path=str(manifest_final),
                 )
             )
+            proj = None
+            if bundle.discovered.project_file is not None:
+                proj = s.execute(
+                    select(Project).where(Project.project_file == str(bundle.discovered.project_file))
+                ).scalar_one_or_none()
+            if proj is None:
+                proj = s.execute(
+                    select(Project).where(Project.name == bundle.discovered.project_name)
+                ).scalars().first()
+            if proj is not None:
+                if status == PortabilityStatus.EXPORT_BLOCKED:
+                    rep_status = "failed"
+                elif status in (PortabilityStatus.PORTABLE_WITH_WARNINGS, PortabilityStatus.PARTIAL_EXPORT):
+                    rep_status = "warnings"
+                else:
+                    rep_status = "ok"
+                s.add(
+                    ValidationReport(
+                        project_id=proj.id,
+                        report_type="portable_export",
+                        status=rep_status,
+                        summary=f"{config.mode.value} — {status.value} ({dest_dir.name})",
+                        report_path=str(html_final or manifest_final),
+                    )
+                )
 
     return ExportOutcome(
         export_dir=dest_dir,

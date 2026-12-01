@@ -26,7 +26,17 @@ PROJECT_FILE_PATTERNS = (
     "*.kicad_sym", "*.kicad_mod", "*.kicad_wks", "sym-lib-table", "fp-lib-table",
     "*.step", "*.stp", "*.wrl", "*.kicad_jobset",
 )
-EXCLUDED_DIRS = {"backups", "-backups", "__pycache__", ".git", ".history"}
+EXCLUDED_DIRS = {"backups", "-backups", "__pycache__", ".git", ".history", ".venv", ".pytest_cache"}
+
+
+def is_excluded_dir_part(part: str) -> bool:
+    low = part.lower()
+    return (
+        part in EXCLUDED_DIRS
+        or part.startswith(".")
+        or low.endswith(("-backups", "_backups"))
+        or low.startswith(("_restore_backup", "backup_"))
+    )
 
 
 @dataclass
@@ -66,7 +76,37 @@ class KiCadProject:
         return self.directory / "fp-lib-table"
 
     def schematic_files(self) -> list[Path]:
-        return sorted(self.directory.rglob("*.kicad_sch"))
+        if self.root_schematic.is_file():
+            from integrations.sexpr import find_children, parse_sexpr, text_of
+
+            visited: set[Path] = set()
+            ordered: list[Path] = []
+
+            def _walk(sch: Path) -> None:
+                res = sch.resolve()
+                if res in visited or not sch.is_file():
+                    return
+                visited.add(res)
+                ordered.append(sch)
+                try:
+                    tree = parse_sexpr(sch.read_text(encoding="utf-8"))
+                except Exception:  # noqa: BLE001
+                    return
+                for sh in find_children(tree, "sheet"):
+                    for prop in find_children(sh, "property"):
+                        if len(prop) >= 3 and not isinstance(prop[1], list) and text_of(prop[1]) == "Sheetfile":
+                            sub_rel = text_of(prop[2]).strip()
+                            if sub_rel:
+                                _walk(sch.parent / sub_rel)
+
+            _walk(self.root_schematic)
+            return ordered
+
+        return [
+            p
+            for p in sorted(self.directory.rglob("*.kicad_sch"))
+            if not any(is_excluded_dir_part(pt) for pt in p.relative_to(self.directory).parts[:-1])
+        ]
 
     def related_files(self) -> list[Path]:
         return collect_project_files(self.directory)
@@ -81,7 +121,7 @@ def collect_project_files(directory: Path) -> list[Path]:
     for pattern in PROJECT_FILE_PATTERNS:
         for p in directory.rglob(pattern):
             rel_parts = p.relative_to(directory).parts[:-1]
-            if any(part in EXCLUDED_DIRS or part.endswith("-backups") for part in rel_parts):
+            if any(is_excluded_dir_part(part) for part in rel_parts):
                 continue
             if p.is_file():
                 files.add(p)

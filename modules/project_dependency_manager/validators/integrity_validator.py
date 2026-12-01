@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from integrations.sexpr import find_children, parse_sexpr, text_of
+from modules.project_dependency_manager.analyzers.model_analyzer import is_local_file_reference
 from modules.project_dependency_manager.models import (
     CheckState,
     DependencyItem,
@@ -92,7 +93,7 @@ def _extract_path_strings_from_design_files(export_root: Path) -> list[tuple[str
             for prop in find_children(sym, "property"):
                 if len(prop) >= 3 and not isinstance(prop[1], list) and not isinstance(prop[2], list):
                     k, v = text_of(prop[1]), text_of(prop[2]).strip()
-                    if k in ("Datasheet", "Sim.Library", "Spice_Lib_File") and v and v != "~" and not v.lower().startswith(("http://", "https://")):
+                    if k in ("Datasheet", "Sim.Library", "Spice_Lib_File") and is_local_file_reference(v):
                         found.append((rel, v))
 
     return found
@@ -102,6 +103,7 @@ def validate_portable_paths(
     export_root: Path,
     mode: ExportMode,
     bundle_standard_libs: bool = True,
+    allowed_uncollected_refs: set[str] | None = None,
 ) -> list[ValidationCheck]:
     if mode == ExportMode.PROJECT_FILES_ONLY:
         return [
@@ -118,8 +120,10 @@ def validate_portable_paths(
         ]
 
     refs = _extract_path_strings_from_design_files(export_root)
+    allowed = allowed_uncollected_refs or set()
     broken_kiprj: list[str] = []
     leaked_external: list[str] = []
+    user_waived: list[str] = []
 
     for rel_file, raw in refs:
         if raw.startswith("${KIPRJMOD}/"):
@@ -132,6 +136,8 @@ def validate_portable_paths(
                 continue
             if not target.exists():
                 broken_kiprj.append(f"{rel_file}: missing target ({raw})")
+        elif raw in allowed:
+            user_waived.append(f"{rel_file}: {raw}")
         elif _ABS_WIN_OR_POSIX.match(raw):
             leaked_external.append(f"{rel_file}: {raw}")
         else:
@@ -152,9 +158,14 @@ def validate_portable_paths(
             f"All {sum(1 for _, r in refs if r.startswith('${KIPRJMOD}/'))} ${{KIPRJMOD}} path(s) resolve inside package.",
         )
     )
-    chk_leak = (
-        ValidationCheck("Absence of leaked external absolute paths", CheckState.FAILED, "; ".join(leaked_external[:6]))
-        if leaked_external
-        else ValidationCheck("Absence of leaked external absolute paths", CheckState.PASSED, "0 external paths found.")
-    )
+    if leaked_external:
+        chk_leak = ValidationCheck("Absence of leaked external absolute paths", CheckState.FAILED, "; ".join(leaked_external[:6]))
+    elif user_waived:
+        chk_leak = ValidationCheck(
+            "Absence of leaked external absolute paths",
+            CheckState.WARNING,
+            f"{len(user_waived)} ignored/unselected reference(s) retained: " + "; ".join(user_waived[:4]),
+        )
+    else:
+        chk_leak = ValidationCheck("Absence of leaked external absolute paths", CheckState.PASSED, "0 external paths found.")
     return [chk_rel, chk_leak]

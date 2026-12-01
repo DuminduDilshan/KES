@@ -46,6 +46,7 @@ class PlacedSymbolInfo:
     in_bom: bool
     unit: int
     uuid: str
+    on_board: bool = True
 
 
 @dataclass
@@ -119,9 +120,21 @@ def inspect_schematic(path: str | Path) -> SchematicInspection:
             lowered.get("mpn")
             or lowered.get("part number")
             or lowered.get("manufacturer_part_number")
+            or lowered.get("snapeda_pn")
+            or lowered.get("lcsc")
+            or lowered.get("lcsc part")
+            or lowered.get("lcsc part #")
+            or lowered.get("mfr. #")
+            or lowered.get("manf#")
             or ""
         )
-        mfr = lowered.get("manufacturer") or lowered.get("mfr") or ""
+        mfr = (
+            lowered.get("manufacturer")
+            or lowered.get("mfr")
+            or lowered.get("manf")
+            or lowered.get("manufacturer_name")
+            or ""
+        )
         unit_str = scalar_attr(sym, "unit", "1")
         info.symbols.append(
             PlacedSymbolInfo(
@@ -136,6 +149,7 @@ def inspect_schematic(path: str | Path) -> SchematicInspection:
                 in_bom=scalar_attr(sym, "in_bom", "yes") == "yes",
                 unit=int(unit_str) if unit_str.isdigit() else 1,
                 uuid=scalar_attr(sym, "uuid"),
+                on_board=scalar_attr(sym, "on_board", "yes") == "yes",
             )
         )
 

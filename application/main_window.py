@@ -62,7 +62,7 @@ class KESMainWindow(QMainWindow):
 
         brand = QLabel("KiCad Engineering Suite")
         brand.setObjectName("BrandTitle")
-        sub = QLabel("KES v2.0")
+        sub = QLabel("KES v2.0.1")
         sub.setObjectName("BrandSub")
         self.brand_sub = sub
         sb_lay.addWidget(brand)
@@ -167,7 +167,7 @@ class KESMainWindow(QMainWindow):
             elif name == "Dashboard":
                 built.append((name, DashboardPage(self.ctx, self.open_module)))
             elif name == "Projects":
-                built.append((name, ProjectsPage(self.ctx)))
+                built.append((name, ProjectsPage(self.ctx, navigate=self.open_module)))
             elif name == "Portable Exporter":
                 built.append((name, PortableExporterPage(self.ctx)))
             elif name == "Components":
