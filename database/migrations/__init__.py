@@ -35,7 +35,16 @@ def _v2_component_manager(conn: Connection) -> None:
     models.Base.metadata.create_all(conn, tables=tables)
 
 
+def _v3_circuit_blocks(conn: Connection) -> None:
+    tables = [
+        models.CircuitBlock.__table__,
+        models.BlockDependency.__table__,
+    ]
+    models.Base.metadata.create_all(conn, tables=tables)
+
+
 MIGRATIONS = [
     (1, _v1_foundation),
     (2, _v2_component_manager),
+    (3, _v3_circuit_blocks),
 ]

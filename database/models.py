@@ -201,3 +201,42 @@ class ComponentSupplier(Base):
 
     component: Mapped[Component] = relationship(back_populates="supplier_links")
     supplier: Mapped[Supplier] = relationship()
+
+
+# -------------------------------------------- Module 4: Circuit Block Manager
+class CircuitBlock(Base):
+    __tablename__ = "circuit_blocks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    version: Mapped[str] = mapped_column(String(32), default="1.0.0")
+    category: Mapped[str] = mapped_column(String(128), default="General", index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    intended_application: Mapped[str] = mapped_column(Text, default="")
+    input_voltage_range: Mapped[str] = mapped_column(String(128), default="")
+    output_limits: Mapped[str] = mapped_column(String(255), default="")
+    external_connections: Mapped[str] = mapped_column(Text, default="")  # comma/JSON list
+    known_limitations: Mapped[str] = mapped_column(Text, default="")
+    revision_history: Mapped[str] = mapped_column(Text, default="")
+    datasheet_refs: Mapped[str] = mapped_column(Text, default="")
+    verified_status: Mapped[str] = mapped_column(String(32), default="unverified")
+    package_dir: Mapped[str] = mapped_column(String(1024), unique=True)
+    schematic_relpath: Mapped[str] = mapped_column(String(255), default="circuit.kicad_sch")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    dependencies: Mapped[list["BlockDependency"]] = relationship(
+        back_populates="block", cascade="all, delete-orphan"
+    )
+
+
+class BlockDependency(Base):
+    __tablename__ = "block_dependencies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    block_id: Mapped[int] = mapped_column(ForeignKey("circuit_blocks.id"), index=True)
+    dep_type: Mapped[str] = mapped_column(String(32))  # symbol_lib | footprint_lib | model_3d
+    identifier: Mapped[str] = mapped_column(String(255))
+    bundled_relpath: Mapped[str | None] = mapped_column(String(512))
+
+    block: Mapped[CircuitBlock] = relationship(back_populates="dependencies")
