@@ -196,6 +196,7 @@ class ComponentSupplier(Base):
     unit_price: Mapped[float | None] = mapped_column(Float)
     currency: Mapped[str | None] = mapped_column(String(8))
     quantity_break: Mapped[int] = mapped_column(Integer, default=1)
+    taxes_shipping_included: Mapped[int] = mapped_column(Integer, default=0)
     source_url: Mapped[str | None] = mapped_column(String(1024))
     retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -253,4 +254,19 @@ class CalculationRecord(Base):
     outputs_json: Mapped[str] = mapped_column(Text)
     equation: Mapped[str] = mapped_column(Text)
     assumptions: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ----------------------------------------- Module 8: BOM & Procurement Manager
+class BOMRecord(Base):
+    __tablename__ = "bom_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    project_name: Mapped[str] = mapped_column(String(255))
+    line_count: Mapped[int] = mapped_column(Integer)
+    total_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    currency: Mapped[str] = mapped_column(String(8), default="USD")
+    snapshot_json: Mapped[str] = mapped_column(Text)
+    export_path: Mapped[str | None] = mapped_column(String(1024))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

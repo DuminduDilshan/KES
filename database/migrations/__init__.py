@@ -6,6 +6,7 @@ transaction. Never edit a released migration; append a new one.
 
 from __future__ import annotations
 
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection
 
 from database import models
@@ -47,9 +48,19 @@ def _v4_calculations(conn: Connection) -> None:
     models.Base.metadata.create_all(conn, tables=[models.CalculationRecord.__table__])
 
 
+def _v5_bom_and_pricing(conn: Connection) -> None:
+    cols = {c["name"] for c in inspect(conn).get_columns("component_suppliers")}
+    if "taxes_shipping_included" not in cols:
+        conn.execute(
+            text("ALTER TABLE component_suppliers ADD COLUMN taxes_shipping_included INTEGER NOT NULL DEFAULT 0")
+        )
+    models.Base.metadata.create_all(conn, tables=[models.BOMRecord.__table__])
+
+
 MIGRATIONS = [
     (1, _v1_foundation),
     (2, _v2_component_manager),
     (3, _v3_circuit_blocks),
     (4, _v4_calculations),
+    (5, _v5_bom_and_pricing),
 ]

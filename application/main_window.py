@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from application.application_context import ApplicationContext
 from application.theme import stylesheet_for
 from application.ui_helpers import PlaceholderModulePage
+from modules.bom_manager.page import BOMManagerPage
 from modules.circuit_blocks.page import CircuitBlocksPage
 from modules.component_manager.page import ComponentManagerPage
 from modules.dashboard.page import DashboardPage
@@ -56,7 +57,7 @@ class KESMainWindow(QMainWindow):
 
         brand = QLabel("KiCad Engineering Suite")
         brand.setObjectName("BrandTitle")
-        sub = QLabel("KES v0.6")
+        sub = QLabel("KES v0.7")
         sub.setObjectName("BrandSub")
         self.brand_sub = sub
         sb_lay.addWidget(brand)
@@ -171,6 +172,8 @@ class KESMainWindow(QMainWindow):
                 built.append((name, PCBAssistantPage(self.ctx, self.open_module)))
             elif name == "Engineering Calculator":
                 built.append((name, EngineeringCalculatorPage(self.ctx)))
+            elif name == "BOM Manager":
+                built.append((name, BOMManagerPage(self.ctx)))
             elif name == "Settings":
                 built.append((name, SettingsPage(self.ctx)))
             else:
