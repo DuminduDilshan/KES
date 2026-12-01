@@ -121,7 +121,24 @@ class Datasheet(Base):
     title: Mapped[str] = mapped_column(String(255))
     file_path: Mapped[str | None] = mapped_column(String(1024))
     url: Mapped[str | None] = mapped_column(String(1024))
+    page_count: Mapped[int] = mapped_column(Integer, default=0)
+    low_confidence: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    pages: Mapped[list["DatasheetPage"]] = relationship(
+        back_populates="datasheet", cascade="all, delete-orphan"
+    )
+
+
+class DatasheetPage(Base):
+    __tablename__ = "datasheet_pages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    datasheet_id: Mapped[int] = mapped_column(ForeignKey("datasheets.id"), index=True)
+    page_number: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+
+    datasheet: Mapped[Datasheet] = relationship(back_populates="pages")
 
 
 class Supplier(Base):

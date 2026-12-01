@@ -1,6 +1,6 @@
 [project]
 name = "kes"
-version = "0.7.0"
+version = "0.8.0"
 description = "KiCad Engineering Suite - modular desktop engineering application integrated with KiCad"
 requires-python = ">=3.11"
 dependencies = [
@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.5",
     "requests>=2.31",
     "openpyxl>=3.1",
+    "pypdf>=5.0",
 ]
 
 [project.optional-dependencies]

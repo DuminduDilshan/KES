@@ -57,10 +57,20 @@ def _v5_bom_and_pricing(conn: Connection) -> None:
     models.Base.metadata.create_all(conn, tables=[models.BOMRecord.__table__])
 
 
+def _v6_datasheet_assistant(conn: Connection) -> None:
+    dcols = {c["name"] for c in inspect(conn).get_columns("datasheets")}
+    if "page_count" not in dcols:
+        conn.execute(text("ALTER TABLE datasheets ADD COLUMN page_count INTEGER NOT NULL DEFAULT 0"))
+    if "low_confidence" not in dcols:
+        conn.execute(text("ALTER TABLE datasheets ADD COLUMN low_confidence INTEGER NOT NULL DEFAULT 0"))
+    models.Base.metadata.create_all(conn, tables=[models.DatasheetPage.__table__])
+
+
 MIGRATIONS = [
     (1, _v1_foundation),
     (2, _v2_component_manager),
     (3, _v3_circuit_blocks),
     (4, _v4_calculations),
     (5, _v5_bom_and_pricing),
+    (6, _v6_datasheet_assistant),
 ]
