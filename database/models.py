@@ -287,3 +287,31 @@ class BOMRecord(Base):
     snapshot_json: Mapped[str] = mapped_column(Text)
     export_path: Mapped[str | None] = mapped_column(String(1024))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ------------------ KES v2.0: Project Dependency Manager & Portable Exporter
+class PortableExportRecord(Base):
+    __tablename__ = "portable_exports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_name: Mapped[str] = mapped_column(String(255), index=True)
+    export_mode: Mapped[str] = mapped_column(String(64))
+    portability_status: Mapped[str] = mapped_column(String(64))
+    export_dir: Mapped[str] = mapped_column(String(1024))
+    zip_path: Mapped[str | None] = mapped_column(String(1024))
+    manifest_path: Mapped[str] = mapped_column(String(1024))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DependencyResolutionAudit(Base):
+    __tablename__ = "dependency_resolutions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_name: Mapped[str] = mapped_column(String(255), index=True)
+    issue_id: Mapped[str] = mapped_column(String(32))
+    dependency_key: Mapped[str] = mapped_column(String(512))
+    action: Mapped[str] = mapped_column(String(64))
+    original_path: Mapped[str] = mapped_column(String(1024), default="")
+    chosen_path: Mapped[str] = mapped_column(String(1024), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
