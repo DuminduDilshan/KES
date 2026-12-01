@@ -24,6 +24,7 @@ from modules.circuit_blocks.page import CircuitBlocksPage
 from modules.component_manager.page import ComponentManagerPage
 from modules.dashboard.page import DashboardPage
 from modules.projects.page import ProjectsPage
+from modules.schematic_assistant.page import SchematicAssistantPage
 from modules.settings_page.page import SettingsPage
 
 
@@ -53,7 +54,7 @@ class KESMainWindow(QMainWindow):
 
         brand = QLabel("KiCad Engineering Suite")
         brand.setObjectName("BrandTitle")
-        sub = QLabel("KES v0.3")
+        sub = QLabel("KES v0.4")
         sub.setObjectName("BrandSub")
         self.brand_sub = sub
         sb_lay.addWidget(brand)
@@ -162,6 +163,8 @@ class KESMainWindow(QMainWindow):
                 built.append((name, ComponentManagerPage(self.ctx)))
             elif name == "Circuit Blocks":
                 built.append((name, CircuitBlocksPage(self.ctx)))
+            elif name == "Schematic Assistant":
+                built.append((name, SchematicAssistantPage(self.ctx, self.open_module)))
             elif name == "Settings":
                 built.append((name, SettingsPage(self.ctx)))
             else:
