@@ -8,6 +8,7 @@ from typing import Callable
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -16,10 +17,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from sqlalchemy import func, select
 
 from application.application_context import ApplicationContext
 from application.ui_helpers import make_card, make_page_header
 from core.exceptions import KESError
+from database.models import CircuitBlock, Component, ValidationReport
+from integrations.kicad_project import create_new_project
 
 
 class DashboardPage(QWidget):
@@ -63,15 +67,33 @@ class DashboardPage(QWidget):
         open_btn = QPushButton("Open KiCad Project...")
         open_btn.setObjectName("Primary")
         open_btn.clicked.connect(self.browse_project)
+        new_btn = QPushButton("Create New KiCad Project...")
+        new_btn.clicked.connect(self.create_project_dialog)
         comp_btn = QPushButton("Component Library Manager")
         comp_btn.clicked.connect(lambda: self.navigate("Components"))
-        proj_btn = QPushButton("Inspect Current Project")
-        proj_btn.clicked.connect(lambda: self.navigate("Projects"))
+        blk_btn = QPushButton("Circuit Block Manager")
+        blk_btn.clicked.connect(lambda: self.navigate("Circuit Blocks"))
+        calc_btn = QPushButton("Quick Engineering Calculators")
+        calc_btn.clicked.connect(lambda: self.navigate("Engineering Calculator"))
         alay.addWidget(open_btn)
+        alay.addWidget(new_btn)
         alay.addWidget(comp_btn)
-        alay.addWidget(proj_btn)
+        alay.addWidget(blk_btn)
+        alay.addWidget(calc_btn)
         alay.addStretch()
         top.addWidget(acard, 1)
+
+        # Workspace metrics card
+        mcard, mlay = make_card("Workspace Overview")
+        self.metrics_lbl = QLabel()
+        self.metrics_lbl.setWordWrap(True)
+        self.metrics_lbl.setStyleSheet("background: transparent;")
+        mlay.addWidget(self.metrics_lbl)
+        rep_btn = QPushButton("View Validation & Backup Reports")
+        rep_btn.clicked.connect(lambda: self.navigate("Reports"))
+        mlay.addWidget(rep_btn)
+        mlay.addStretch()
+        top.addWidget(mcard, 1)
 
         lay.addLayout(top)
 
@@ -84,8 +106,10 @@ class DashboardPage(QWidget):
 
         self.ctx.kicad_changed.connect(self._update_kicad)
         self.ctx.project_changed.connect(lambda _: self.refresh_recent())
+        self.ctx.status_message.connect(lambda _: self.refresh_metrics())
         self._update_kicad(self.ctx.kicad)
         self.refresh_recent()
+        self.refresh_metrics()
 
     def _update_kicad(self, inst) -> None:
         if inst is None:
@@ -105,6 +129,32 @@ class DashboardPage(QWidget):
             item = QListWidgetItem(p if exists else f"{p}  (missing)")
             item.setData(256, p)
             self.recent_list.addItem(item)
+        self.refresh_metrics()
+
+    def refresh_metrics(self) -> None:
+        with self.ctx.db.session() as s:
+            comps = s.execute(select(func.count(Component.id))).scalar_one()
+            blocks = s.execute(select(func.count(CircuitBlock.id))).scalar_one()
+            reps = s.execute(select(func.count(ValidationReport.id))).scalar_one()
+        self.metrics_lbl.setText(
+            f"Imported components: {comps}\n"
+            f"Reusable circuit blocks: {blocks}\n"
+            f"Validation & backup records: {reps}"
+        )
+
+    def create_project_dialog(self) -> None:
+        parent_dir = QFileDialog.getExistingDirectory(self, "Select Parent Folder for New Project", "")
+        if not parent_dir:
+            return
+        name, ok = QInputDialog.getText(self, "New KiCad Project", "Project name:")
+        if not ok or not name.strip():
+            return
+        try:
+            proj = create_new_project(parent_dir, name)
+            self.ctx.open_project(proj.project_file)
+            self.navigate("Projects")
+        except KESError as exc:
+            QMessageBox.critical(self, "Could not create project", str(exc))
 
     def browse_project(self) -> None:
         start = self.ctx.settings.last_open_dir or str(Path.home())

@@ -169,6 +169,54 @@ def restore_backup(backup_zip: Path, target_dir: Path) -> list[Path]:
     return restored
 
 
+def create_new_project(target_dir: str | Path, project_name: str) -> KiCadProject:
+    """Create a minimal, valid KiCad project in ``target_dir`` without overwriting existing files."""
+    import re
+    import uuid
+
+    clean = re.sub(r"[^A-Za-z0-9_-]+", "_", project_name.strip()).strip("_")
+    if not clean:
+        raise ProjectError("Project name must contain letters or digits")
+    proj_dir = Path(target_dir) / clean
+    if proj_dir.exists() and any(proj_dir.iterdir()):
+        raise ProjectError(f"Project folder already exists and is non-empty: {proj_dir}")
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    root_uuid = str(uuid.uuid4())
+    pro_data = {
+        "board": {"design_settings": {}},
+        "meta": {"filename": f"{clean}.kicad_pro", "version": 3},
+        "net_settings": {
+            "classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25}],
+            "meta": {"version": 4},
+        },
+        "schematic": {},
+        "sheets": [[root_uuid, "Root"]],
+        "text_variables": {},
+    }
+    pro_file = proj_dir / f"{clean}.kicad_pro"
+    pro_file.write_text(json.dumps(pro_data, indent=2) + "\n", encoding="utf-8")
+
+    (proj_dir / f"{clean}.kicad_sch").write_text(
+        f'(kicad_sch\n\t(version 20231120)\n\t(generator "eeschema")\n\t(generator_version "10.0")\n'
+        f'\t(uuid "{root_uuid}")\n\t(paper "A4")\n\t(lib_symbols)\n'
+        f'\t(sheet_instances\n\t\t(path "/"\n\t\t\t(page "1")\n\t\t)\n\t)\n)\n',
+        encoding="utf-8",
+    )
+    (proj_dir / f"{clean}.kicad_pcb").write_text(
+        '(kicad_pcb\n\t(version 20240108)\n\t(generator "pcbnew")\n\t(generator_version "10.0")\n'
+        '\t(general\n\t\t(thickness 1.6)\n\t\t(legacy_teardrops no)\n\t)\n\t(paper "A4")\n'
+        '\t(layers\n\t\t(0 "F.Cu" signal)\n\t\t(31 "B.Cu" signal)\n'
+        '\t\t(36 "B.SilkS" user "B.Silkscreen")\n\t\t(37 "F.SilkS" user "B.Silkscreen")\n'
+        '\t\t(38 "B.Mask" user)\n\t\t(39 "F.Mask" user)\n\t\t(44 "Edge.Cuts" user)\n'
+        '\t\t(46 "B.CrtYd" user "B.Courtyard")\n\t\t(47 "F.CrtYd" user "F.Courtyard")\n'
+        '\t\t(48 "B.Fab" user)\n\t\t(49 "F.Fab" user)\n\t)\n'
+        '\t(setup\n\t\t(pad_to_mask_clearance 0)\n\t)\n\t(net 0 "")\n)\n',
+        encoding="utf-8",
+    )
+    return load_project(pro_file)
+
+
 def open_in_kicad(project: KiCadProject, kicad_gui: Path | None) -> None:
     if kicad_gui and kicad_gui.exists():
         subprocess.Popen([str(kicad_gui), str(project.project_file)])
