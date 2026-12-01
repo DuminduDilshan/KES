@@ -1,6 +1,6 @@
 [project]
 name = "kes"
-version = "1.0.0"
+version = "1.1.0"
 description = "KiCad Engineering Suite - modular desktop engineering application integrated with KiCad"
 requires-python = ">=3.11"
 dependencies = [

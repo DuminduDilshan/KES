@@ -20,6 +20,8 @@ class AppSettings(BaseModel):
     theme: Literal["dark", "light"] = "dark"
     kicad_cli_path: str | None = None
     recent_projects: list[str] = Field(default_factory=list)
+    custom_library_dirs: list[str] = Field(default_factory=list)
+    extra_env_vars: dict[str, str] = Field(default_factory=dict)
     window_geometry: str | None = None  # base64 Qt geometry
     last_open_dir: str | None = None
 
