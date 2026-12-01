@@ -1,0 +1,21 @@
+[project]
+name = "kes"
+version = "0.1.0"
+description = "KiCad Engineering Suite - modular desktop engineering application integrated with KiCad"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.6",
+    "SQLAlchemy>=2.0",
+    "pydantic>=2.5",
+    "requests>=2.31",
+    "openpyxl>=3.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-qt>=4.2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "kicad: tests that require a real KiCad installation",
+]

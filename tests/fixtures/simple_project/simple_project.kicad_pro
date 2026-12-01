@@ -1,0 +1,29 @@
+{
+  "board": {
+    "design_settings": {}
+  },
+  "meta": {
+    "filename": "simple_project.kicad_pro",
+    "version": 3
+  },
+  "net_settings": {
+    "classes": [
+      {
+        "name": "Default",
+        "clearance": 0.2,
+        "track_width": 0.25
+      }
+    ],
+    "meta": {
+      "version": 4
+    }
+  },
+  "schematic": {},
+  "sheets": [
+    [
+      "7a3c1f2e-0d1b-4a55-9c3e-2f6b8d9e1a01",
+      "Root"
+    ]
+  ],
+  "text_variables": {}
+}
