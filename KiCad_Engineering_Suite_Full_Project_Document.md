@@ -983,23 +983,23 @@ assumptions and warnings.
 
 Voltage divider:
 
-\[ V\_{OUT}=V\_{IN}`\frac{R_2}{R_1+R_2}`{=tex} \]
+$$V_{OUT} = V_{IN}\frac{R_2}{R_1 + R_2}$$
 
 Resistor dissipation:
 
-\[ P=I\^2R \]
+$$P = I^2 R$$
 
 LDO dissipation:
 
-\[ P_D=(V\_{IN}-V\_{OUT})I\_{OUT} \]
+$$P_D = (V_{IN} - V_{OUT}) I_{OUT}$$
 
 RC time constant:
 
-\[ `\tau`{=tex}=RC \]
+$$\tau = R C$$
 
 Battery energy approximation:
 
-\[ E `\approx `{=tex}V\_{NOM} `\times `{=tex}C\_{Ah} \]
+$$E \approx V_{NOM} \times C_{Ah}$$
 
 ## 11.4 Engineering requirements
 

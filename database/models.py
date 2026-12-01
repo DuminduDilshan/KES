@@ -4,8 +4,18 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+VERIFICATION_STATES = (
+    "unverified",
+    "imported",
+    "metadata_checked",
+    "symbol_checked",
+    "footprint_checked",
+    "3d_checked",
+    "engineering_verified",
+)
 
 
 def utcnow() -> datetime:
@@ -57,3 +67,137 @@ class ValidationReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     project: Mapped[Project] = relationship(back_populates="reports")
+
+
+# ------------------------------------------------ Module 3: Component Manager
+class ImportHistory(Base):
+    __tablename__ = "import_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_path: Mapped[str] = mapped_column(String(1024))
+    destination_path: Mapped[str] = mapped_column(String(1024))
+    scope: Mapped[str] = mapped_column(String(32))  # global | project
+    status: Mapped[str] = mapped_column(String(32))  # ok | rolled_back | failed
+    summary: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SymbolLibrary(Base):
+    __tablename__ = "symbol_libraries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nickname: Mapped[str] = mapped_column(String(255), index=True)
+    file_path: Mapped[str] = mapped_column(String(1024), unique=True)
+    scope: Mapped[str] = mapped_column(String(32), default="global")
+    symbol_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class FootprintLibrary(Base):
+    __tablename__ = "footprint_libraries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nickname: Mapped[str] = mapped_column(String(255), index=True)
+    dir_path: Mapped[str] = mapped_column(String(1024), unique=True)
+    scope: Mapped[str] = mapped_column(String(32), default="global")
+    footprint_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Model3D(Base):
+    __tablename__ = "models_3d"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    file_path: Mapped[str] = mapped_column(String(1024), unique=True)
+    format: Mapped[str] = mapped_column(String(16))  # step | wrl
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Datasheet(Base):
+    __tablename__ = "datasheets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(255))
+    file_path: Mapped[str | None] = mapped_column(String(1024))
+    url: Mapped[str | None] = mapped_column(String(1024))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    website: Mapped[str | None] = mapped_column(String(512))
+
+
+class Component(Base):
+    __tablename__ = "components"
+    __table_args__ = (
+        Index("ix_components_search", "part_number", "manufacturer", "package"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    manufacturer: Mapped[str] = mapped_column(String(255), default="", index=True)
+    part_number: Mapped[str] = mapped_column(String(255), index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    package: Mapped[str] = mapped_column(String(255), default="", index=True)
+
+    symbol_library_id: Mapped[int | None] = mapped_column(ForeignKey("symbol_libraries.id"))
+    symbol_library: Mapped[str] = mapped_column(String(255), default="")
+    symbol_name: Mapped[str] = mapped_column(String(255), default="", index=True)
+    pin_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    footprint_library_id: Mapped[int | None] = mapped_column(ForeignKey("footprint_libraries.id"))
+    footprint_library: Mapped[str] = mapped_column(String(255), default="")
+    footprint_name: Mapped[str] = mapped_column(String(255), default="", index=True)
+    footprint_file: Mapped[str | None] = mapped_column(String(1024))
+    pad_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    model_3d_id: Mapped[int | None] = mapped_column(ForeignKey("models_3d.id"))
+    model_path: Mapped[str | None] = mapped_column(String(1024))
+
+    datasheet_id: Mapped[int | None] = mapped_column(ForeignKey("datasheets.id"))
+    datasheet_path: Mapped[str | None] = mapped_column(String(1024))
+    datasheet_url: Mapped[str | None] = mapped_column(String(1024))
+
+    source: Mapped[str] = mapped_column(String(512), default="")
+    verified_status: Mapped[str] = mapped_column(String(32), default="imported", index=True)
+    import_id: Mapped[int | None] = mapped_column(ForeignKey("import_history.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    tags: Mapped[list["ComponentTag"]] = relationship(
+        back_populates="component", cascade="all, delete-orphan"
+    )
+    supplier_links: Mapped[list["ComponentSupplier"]] = relationship(
+        back_populates="component", cascade="all, delete-orphan"
+    )
+
+
+class ComponentTag(Base):
+    __tablename__ = "component_tags"
+    __table_args__ = (UniqueConstraint("component_id", "tag"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    component_id: Mapped[int] = mapped_column(ForeignKey("components.id"), index=True)
+    tag: Mapped[str] = mapped_column(String(128), index=True)
+
+    component: Mapped[Component] = relationship(back_populates="tags")
+
+
+class ComponentSupplier(Base):
+    __tablename__ = "component_suppliers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    component_id: Mapped[int] = mapped_column(ForeignKey("components.id"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
+    supplier_part_number: Mapped[str] = mapped_column(String(255), index=True)
+    unit_price: Mapped[float | None] = mapped_column(Float)
+    currency: Mapped[str | None] = mapped_column(String(8))
+    quantity_break: Mapped[int] = mapped_column(Integer, default=1)
+    source_url: Mapped[str | None] = mapped_column(String(1024))
+    retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    component: Mapped[Component] = relationship(back_populates="supplier_links")
+    supplier: Mapped[Supplier] = relationship()

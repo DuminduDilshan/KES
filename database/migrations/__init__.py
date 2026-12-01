@@ -20,6 +20,22 @@ def _v1_foundation(conn: Connection) -> None:
     models.Base.metadata.create_all(conn, tables=tables)
 
 
+def _v2_component_manager(conn: Connection) -> None:
+    tables = [
+        models.ImportHistory.__table__,
+        models.SymbolLibrary.__table__,
+        models.FootprintLibrary.__table__,
+        models.Model3D.__table__,
+        models.Datasheet.__table__,
+        models.Supplier.__table__,
+        models.Component.__table__,
+        models.ComponentTag.__table__,
+        models.ComponentSupplier.__table__,
+    ]
+    models.Base.metadata.create_all(conn, tables=tables)
+
+
 MIGRATIONS = [
     (1, _v1_foundation),
+    (2, _v2_component_manager),
 ]
