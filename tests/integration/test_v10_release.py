@@ -21,7 +21,7 @@ def test_all_13_modules_are_live_no_placeholders_remain(qtbot):
     win = KESMainWindow(ctx)
     qtbot.addWidget(win)
 
-    assert len(win.module_names) == 13
+    assert len(win.module_names) == 14
     for name in win.module_names:
         widget = win._pages_by_name[name]
         assert not isinstance(widget, PlaceholderModulePage), f"{name} is still a placeholder!"

@@ -24,7 +24,7 @@ python -m pytest -m "not kicad"   # skip tests needing a KiCad install
 | Folder | Purpose |
 |---|---|
 | `application/` | Main window, theme, settings, app context |
-| `modules/` | One package per feature module (UI pages) |
+| `modules/` | Feature modules (incl. `project_dependency_manager/` Portable Exporter in v2.0) |
 | `core/` | Paths, logging, exceptions, shared models/services |
 | `integrations/` | All KiCad-specific code (CLI, project, libraries) |
 | `database/` | SQLite / SQLAlchemy models and migrations |

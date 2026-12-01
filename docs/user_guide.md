@@ -1,4 +1,4 @@
-# KES User Guide (v1.0)
+# KES User Guide (v2.0)
 
 ## Launching KES
 
@@ -14,6 +14,7 @@ Keyboard shortcuts:
 ## Typical Engineering Workflow
 
 1. **Dashboard / Projects** — Create a new KiCad project or open an existing `.kicad_pro` (strictly read-only on open). Create manual timestamped ZIP backups or launch KiCad directly.
+1b. **Portable Exporter (KES v2.0)** — Open any `.kicad_pro`, standalone `.kicad_sch`/`.kicad_pcb`, folder or `.zip`; inspect all used symbols, footprints, 3D models, datasheets and available libraries; resolve missing/ambiguous items with pad-geometry checks; and export a **100% editable standalone KiCad project** (`Libraries/Symbols/*.kicad_sym`, `Libraries/Footprints/*.pretty`, `Libraries/3D_Models/`, `${KIPRJMOD}` `sym-lib-table` & `fp-lib-table`, HTML/JSON/CSV reports & `export_manifest.json`) verified inside an isolated clean KiCad environment.
 2. **Components** — Click **Import Library...**, select a `.zip` or folder, review discovered symbols, footprints, 3D models, warnings and duplicates, choose project-portable (`${KIPRJMOD}/...`) or global registration, and confirm. Search by MPN, manufacturer, package, supplier PN or tags, preview symbol/footprint SVGs, and run structural verification checks.
 3. **Circuit Blocks** — Package verified schematic sections with voltage/current limits and library dependencies, and insert them into any project as native KiCad hierarchical sheets with automatic reference-conflict resolution and before/after ERC comparison.
 4. **Schematic Assistant** — Review missing footprints and unannotated references, auto-annotate (backed up with one-click Undo), inspect symbol pin electrical types, and run grouped ERC diagnostics.

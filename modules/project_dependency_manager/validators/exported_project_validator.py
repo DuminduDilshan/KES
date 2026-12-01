@@ -37,9 +37,22 @@ def _isolated_kicad_env(clean_home: Path) -> dict[str, str]:
 
     env: dict[str, str] = {}
     # Keep only basic OS runtime variables needed by Windows/Qt/wx DLL loading
-    for k in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATH", "TEMP", "TMP", "PATHEXT", "NUMBER_OF_PROCESSORS"):
+    for k in (
+        "SYSTEMROOT",
+        "WINDIR",
+        "SYSTEMDRIVE",
+        "COMSPEC",
+        "PATH",
+        "TEMP",
+        "TMP",
+        "PATHEXT",
+        "NUMBER_OF_PROCESSORS",
+    ):
         if os.environ.get(k):
             env[k] = os.environ[k]
+    kicad_cfg = clean_appdata / "kicad"
+    kicad_cfg.mkdir(parents=True, exist_ok=True)
+    env["KICAD_CONFIG_HOME"] = str(kicad_cfg)
     env["APPDATA"] = str(clean_appdata)
     env["LOCALAPPDATA"] = str(clean_local)
     env["HOME"] = str(clean_home)

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -67,6 +68,23 @@ class SettingsPage(QWidget):
         alay.addLayout(aform)
         lay.addWidget(acard)
 
+        lcard, llay = make_card("Custom Library Search Directories (Portable Exporter Tier 4)")
+        self.custom_dirs_list = QListWidget()
+        self.custom_dirs_list.setMaximumHeight(110)
+        for d in self.ctx.settings.custom_library_dirs:
+            self.custom_dirs_list.addItem(d)
+        llay.addWidget(self.custom_dirs_list)
+        lbtns = QHBoxLayout()
+        add_dir_btn = QPushButton("Add Directory...")
+        add_dir_btn.clicked.connect(self._add_custom_dir)
+        rem_dir_btn = QPushButton("Remove Selected")
+        rem_dir_btn.clicked.connect(self._remove_custom_dir)
+        lbtns.addWidget(add_dir_btn)
+        lbtns.addWidget(rem_dir_btn)
+        lbtns.addStretch()
+        llay.addLayout(lbtns)
+        lay.addWidget(lcard)
+
         dcard, dlay = make_card("Local Data Locations")
         info = QLabel(
             f"Data directory: {paths.app_data_dir()}\n"
@@ -105,3 +123,18 @@ class SettingsPage(QWidget):
             self.detected_lbl.setText("Not found")
         else:
             self.detected_lbl.setText(f"KiCad {inst.version} ({inst.cli_path})")
+
+    def _add_custom_dir(self) -> None:
+        p = QFileDialog.getExistingDirectory(self, "Add Custom Library Directory", "")
+        if p and p not in self.ctx.settings.custom_library_dirs:
+            self.ctx.settings.custom_library_dirs.append(p)
+            self.ctx.settings_mgr.save()
+            self.custom_dirs_list.addItem(p)
+
+    def _remove_custom_dir(self) -> None:
+        row = self.custom_dirs_list.currentRow()
+        if row >= 0:
+            item = self.custom_dirs_list.takeItem(row)
+            if item and item.text() in self.ctx.settings.custom_library_dirs:
+                self.ctx.settings.custom_library_dirs.remove(item.text())
+                self.ctx.settings_mgr.save()

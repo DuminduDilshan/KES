@@ -9,3 +9,4 @@ build/
 *.db
 *.egg-info/
 tests/_tmp/
+KiCad/

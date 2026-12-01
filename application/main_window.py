@@ -29,6 +29,7 @@ from modules.engineering_calculator.page import EngineeringCalculatorPage
 from modules.manufacturing.page import ManufacturingPage
 from modules.mechanical.page import MechanicalPage
 from modules.pcb_assistant.page import PCBAssistantPage
+from modules.project_dependency_manager.ui.page import PortableExporterPage
 from modules.projects.page import ProjectsPage
 from modules.reports.page import ReportsPage
 from modules.schematic_assistant.page import SchematicAssistantPage
@@ -61,7 +62,7 @@ class KESMainWindow(QMainWindow):
 
         brand = QLabel("KiCad Engineering Suite")
         brand.setObjectName("BrandTitle")
-        sub = QLabel("KES v1.0")
+        sub = QLabel("KES v2.0")
         sub.setObjectName("BrandSub")
         self.brand_sub = sub
         sb_lay.addWidget(brand)
@@ -146,6 +147,7 @@ class KESMainWindow(QMainWindow):
         order = [
             "Dashboard",
             "Projects",
+            "Portable Exporter",
             "Components",
             "Circuit Blocks",
             "Schematic Assistant",
@@ -166,6 +168,8 @@ class KESMainWindow(QMainWindow):
                 built.append((name, DashboardPage(self.ctx, self.open_module)))
             elif name == "Projects":
                 built.append((name, ProjectsPage(self.ctx)))
+            elif name == "Portable Exporter":
+                built.append((name, PortableExporterPage(self.ctx)))
             elif name == "Components":
                 built.append((name, ComponentManagerPage(self.ctx)))
             elif name == "Circuit Blocks":
