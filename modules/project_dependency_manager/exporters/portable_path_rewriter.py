@@ -127,18 +127,23 @@ def rewrite_portable_paths(
         if dirty:
             pcb_file.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
 
-    # 2. Rewrite 3D model paths in collected `.pretty/*.kicad_mod` files
+    # 2. Rewrite 3D model paths in collected `.pretty/*.kicad_mod` & any extra staged `.kicad_mod` files
     fp_lib_root = export_root / "Libraries" / "Footprints"
-    if fp_lib_root.is_dir():
-        for mod_file in sorted(fp_lib_root.rglob("*.kicad_mod")):
+    for mod_file in sorted(export_root.rglob("*.kicad_mod")):
+        in_collected_fp = fp_lib_root in mod_file.parents
+        try:
             tree = parse_sexpr(mod_file.read_text(encoding="utf-8"))
-            if head(tree) not in ("footprint", "module"):
-                continue
-            rel = mod_file.relative_to(export_root).as_posix()
-            if _rewrite_models_in_fp_node(tree, export_root, model_rewrites, rel, applied, unused_model_refs):
-                mod_file.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
+        except (KESError, OSError, UnicodeDecodeError):
+            if in_collected_fp:
+                raise
+            continue
+        if head(tree) not in ("footprint", "module"):
+            continue
+        rel = mod_file.relative_to(export_root).as_posix()
+        if _rewrite_models_in_fp_node(tree, export_root, model_rewrites, rel, applied, unused_model_refs):
+            mod_file.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
 
-    # 3. Rewrite verified local datasheet/Spice paths in staged `.kicad_sch` files
+    # 3. Rewrite verified local datasheet/Spice paths in staged `.kicad_sch` & `.kicad_sym` files
     if doc_rewrites:
         for sch_file in sorted(export_root.rglob("*.kicad_sch")):
             tree = parse_sexpr(sch_file.read_text(encoding="utf-8"))
@@ -157,18 +162,23 @@ def rewrite_portable_paths(
                 sch_file.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
 
         sym_lib_root = export_root / "Libraries" / "Symbols"
-        if sym_lib_root.is_dir():
-            for sym_file in sorted(sym_lib_root.glob("*.kicad_sym")):
+        for sym_file in sorted(export_root.rglob("*.kicad_sym")):
+            in_collected_sym = sym_lib_root in sym_file.parents
+            try:
                 tree = parse_sexpr(sym_file.read_text(encoding="utf-8"))
-                if head(tree) != "kicad_symbol_lib":
-                    continue
-                rel = sym_file.relative_to(export_root).as_posix()
-                dirty = False
-                for snode in find_children(tree, "symbol"):
-                    if _rewrite_doc_props_in_sym_node(snode, export_root, doc_rewrites, rel, applied):
-                        dirty = True
-                if dirty:
-                    sym_file.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
+            except (KESError, OSError, UnicodeDecodeError):
+                if in_collected_sym:
+                    raise
+                continue
+            if head(tree) != "kicad_symbol_lib":
+                continue
+            rel = sym_file.relative_to(export_root).as_posix()
+            dirty = False
+            for snode in find_children(tree, "symbol"):
+                if _rewrite_doc_props_in_sym_node(snode, export_root, doc_rewrites, rel, applied):
+                    dirty = True
+            if dirty:
+                sym_file.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
 
     return applied
 

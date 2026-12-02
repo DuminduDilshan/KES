@@ -42,8 +42,8 @@ class PortableExporterPage(QWidget):
 
         self.tabs = QTabWidget()
         self.import_sub = ImportProjectSubPage(ctx, self.run_analysis)
-        self.overview_sub = AnalysisOverviewSubPage()
-        self.deps_sub = DependencyTableSubPage()
+        self.overview_sub = AnalysisOverviewSubPage(on_changed=lambda: self.export_sub.refresh_preview())
+        self.deps_sub = DependencyTableSubPage(on_changed=lambda: self.export_sub.refresh_preview())
         self.issues_sub = IssueDashboardSubPage(
             ctx,
             on_add_search_dir=self._add_search_dir,

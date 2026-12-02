@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from application.application_context import ApplicationContext
@@ -35,6 +36,7 @@ from modules.project_dependency_manager.models import (
     PortabilityStatus,
 )
 from modules.project_dependency_manager.pipeline import analyze_project_dependencies, execute_export
+from modules.project_dependency_manager.ui.page import PortableExporterPage
 from modules.project_dependency_manager.validators.exported_project_validator import run_isolated_kicad_checks
 from modules.reports.page import ReportsPage
 
@@ -472,3 +474,78 @@ def test_isolated_kicad_cli_checks_creates_svg_dirs_before_invocation(tmp_path: 
     assert checks[0].state == CheckState.PASSED
     assert checks[1].state == CheckState.PASSED
     assert checks[2].state == CheckState.NOT_TESTED
+
+
+def test_include_all_inventory_and_available_libraries_ui_and_export(tmp_path: Path):
+    _qt_app()
+    proj_dir = tmp_path / "IncAllProj"
+    pro = _create_base_project(proj_dir, "IncAllProj")
+    # Add Optional (3D model), Unrelated (fabrication config, fp-info-cache), and extra unused library
+    (proj_dir / "3D Modal").mkdir()
+    (proj_dir / "3D Modal" / "part.step").write_text("ISO-10303-21;\n", encoding="utf-8")
+    (proj_dir / "fabrication-toolkit-options.json").write_text('{"bom": true}', encoding="utf-8")
+    (proj_dir / "fp-info-cache").write_text("cache", encoding="utf-8")
+    _write_minimal_sym_lib(proj_dir / "libs" / "BonusLib.kicad_sym", "BonusSym")
+    (proj_dir / "sym-lib-table").write_text(
+        '(sym_lib_table (version 7)\n'
+        '  (lib (name "CustomSym")(type "KiCad")(uri "${KIPRJMOD}/libs/CustomSym.kicad_sym")(options "")(descr ""))\n'
+        '  (lib (name "BonusLib")(type "KiCad")(uri "${KIPRJMOD}/libs/BonusLib.kicad_sym")(options "")(descr ""))\n'
+        ')\n',
+        encoding="utf-8",
+    )
+
+    ctx = ApplicationContext(
+        settings=SettingsManager(tmp_path / "settings.json"),
+        database=Database(tmp_path / "kes.db"),
+    )
+    page = PortableExporterPage(ctx)
+    page.run_analysis(pro)
+    assert page.session is not None
+    inv = page.session.bundle.discovered.inventory
+    total = len(inv)
+    assert total >= 10
+    assert any(not it.include_in_export for it in inv)
+
+    # 1. Include All button in Project Overview
+    page.overview_sub.include_all_btn.click()
+    assert page.overview_sub.include_all_chk.isChecked() is True
+    assert page.overview_sub.inv_count_lbl.text() == f"Included: {total} / {total}"
+    assert all(
+        page.overview_sub.inv_table.item(r, 0).checkState() == Qt.CheckState.Checked
+        for r in range(total)
+    )
+    assert f"Included project files:      {total}" in page.export_sub.preview_box.toPlainText()
+
+    # 2. Include Project + Optional excludes Unrelated files (fabrication JSON, fp-info-cache)
+    page.overview_sub.include_opt_btn.click()
+    by_rel = {it.relative_path: it for it in inv}
+    assert by_rel["3D Modal/part.step"].include_in_export is True
+    assert by_rel["fabrication-toolkit-options.json"].include_in_export is False
+    assert by_rel["fp-info-cache"].include_in_export is False
+
+    # 3. Required Only excludes Optional extra 3D file too
+    page.overview_sub.include_req_btn.click()
+    assert by_rel["3D Modal/part.step"].include_in_export is False
+    assert by_rel["IncAllProj.kicad_pro"].include_in_export is True
+
+    # 4. Dependencies & Libraries tab Include All / Clear All
+    page.deps_sub.avail_include_all_btn.click()
+    assert page.deps_sub.avail_include_all_chk.isChecked() is True
+    assert "BonusLib" in page.deps_sub.selected_available_nicknames()
+    page.deps_sub.avail_clear_btn.click()
+    assert page.deps_sub.avail_include_all_chk.isChecked() is False
+    assert page.deps_sub.selected_available_nicknames() == []
+
+    # 5. Re-enable Include All on inventory and execute full export
+    page.overview_sub.include_all_btn.click()
+    out_dir = tmp_path / "IncAllProj_Portable"
+    outcome = execute_export(
+        page.session,
+        ExportConfig(mode=ExportMode.COMPLETE_PORTABLE, destination_dir=out_dir, create_zip=False),
+        cli=_FakeCLI(),
+    )
+    assert outcome.status == PortabilityStatus.PORTABLE
+    assert (out_dir / "fabrication-toolkit-options.json").is_file()
+    assert (out_dir / "fp-info-cache").is_file()
+    assert (out_dir / "3D Modal" / "part.step").is_file()
+    page.session.cleanup()
