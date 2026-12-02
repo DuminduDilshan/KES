@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Callable
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QPainter
@@ -74,9 +75,10 @@ class SvgPreviewWidget(QWidget):
 
 
 class ComponentManagerPage(QWidget):
-    def __init__(self, ctx: ApplicationContext):
+    def __init__(self, ctx: ApplicationContext, navigate: Callable[[str], None] | None = None):
         super().__init__()
         self.ctx = ctx
+        self._navigate = navigate
         self.service = ComponentService(ctx.db)
         self._current_detail: ComponentDetail | None = None
 
@@ -103,8 +105,12 @@ class ComponentManagerPage(QWidget):
         import_btn = QPushButton("Import Library...")
         import_btn.setObjectName("Primary")
         import_btn.clicked.connect(self.open_import_dialog)
+        lcsc_btn = QPushButton("Import from LCSC...")
+        lcsc_btn.setEnabled(self._navigate is not None)
+        lcsc_btn.clicked.connect(lambda: self._navigate("LCSC Importer") if self._navigate else None)
         top.addWidget(self.search_edit, 1)
         top.addWidget(self.exact_chk)
+        top.addWidget(lcsc_btn)
         top.addWidget(import_btn)
         root.addLayout(top)
 

@@ -76,6 +76,10 @@ def _v7_portable_exporter(conn: Connection) -> None:
     )
 
 
+def _v8_lcsc_importer(conn: Connection) -> None:
+    models.Base.metadata.create_all(conn, tables=[models.LCSCImportRecord.__table__])
+
+
 MIGRATIONS = [
     (1, _v1_foundation),
     (2, _v2_component_manager),
@@ -84,4 +88,5 @@ MIGRATIONS = [
     (5, _v5_bom_and_pricing),
     (6, _v6_datasheet_assistant),
     (7, _v7_portable_exporter),
+    (8, _v8_lcsc_importer),
 ]

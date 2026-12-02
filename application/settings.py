@@ -24,6 +24,8 @@ class AppSettings(BaseModel):
     extra_env_vars: dict[str, str] = Field(default_factory=dict)
     window_geometry: str | None = None  # base64 Qt geometry
     last_open_dir: str | None = None
+    easyeda2kicad_path: str | None = None
+    kes_global_library_dir: str | None = None
 
     def add_recent_project(self, project_file: str | Path) -> None:
         p = str(Path(project_file))

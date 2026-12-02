@@ -315,3 +315,23 @@ class DependencyResolutionAudit(Base):
     chosen_path: Mapped[str] = mapped_column(String(1024), default="")
     reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ------------------ KES v2.1: LCSC Component Importer
+class LCSCImportRecord(Base):
+    __tablename__ = "lcsc_imports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lcsc_id: Mapped[str] = mapped_column(String(32), index=True)
+    scope: Mapped[str] = mapped_column(String(32))  # project | global
+    library_nickname: Mapped[str] = mapped_column(String(255))
+    symbol_name: Mapped[str] = mapped_column(String(255))
+    footprint_library: Mapped[str] = mapped_column(String(255))
+    footprint_name: Mapped[str] = mapped_column(String(255))
+    model_base_name: Mapped[str] = mapped_column(String(255), default="")
+    library_root: Mapped[str] = mapped_column(String(1024))
+    manifest_path: Mapped[str] = mapped_column(String(1024))
+    manufacturer: Mapped[str] = mapped_column(String(255), default="")
+    mpn: Mapped[str] = mapped_column(String(255), default="")
+    warnings_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
