@@ -11,11 +11,14 @@ from application.application_context import ApplicationContext
 from application.main_window import KESMainWindow
 from application.ui_components import (
     AdvancedDrawer,
+    CommandPaletteDialog,
     EmptyStateCard,
     SidebarSection,
     StatusBadge,
     WorkflowStepper,
 )
+from database.models import PortableExportRecord, Project, ValidationReport
+from integrations import kicad_project as kp
 
 
 def test_design_system_widgets_and_theme_toggling(qtbot):
@@ -88,11 +91,87 @@ def test_sidebar_sections_collapse_filter_and_project_bar(qtbot, tmp_path: Path,
 
         ctx.open_project(proj_dir / "simple_project.kicad_pro")
         assert win.project_bar.backup_btn.isEnabled() is True
-        assert "Add Component" in win.project_bar.next_btn.text()
+        assert win.project_bar.kicad_open_btn.isEnabled() is True
+        assert "Schematic ERC" in win.project_bar.next_btn.text()
         assert "simple_project" in win.project_bar.project_combo.currentText()
+
+        # Verify smart Next-Step progression: ERC ok -> DRC ok -> Portable ZIP -> Manufacturing
+        with ctx.db.session() as s:
+            prec = s.query(Project).filter(Project.name == "simple_project").one()
+            s.add(ValidationReport(project_id=prec.id, report_type="erc", status="ok", summary="0 err", report_path="r"))
+        win.project_bar.refresh_state()
+        assert "PCB DRC" in win.project_bar.next_btn.text()
+
+        with ctx.db.session() as s:
+            prec = s.query(Project).filter(Project.name == "simple_project").one()
+            s.add(ValidationReport(project_id=prec.id, report_type="drc", status="ok", summary="0 err", report_path="r"))
+        win.project_bar.refresh_state()
+        assert "Portable" in win.project_bar.next_btn.text()
+
+        with ctx.db.session() as s:
+            s.add(
+                PortableExportRecord(
+                    project_name="simple_project",
+                    export_mode="complete_portable",
+                    portability_status="Portable",
+                    export_dir="d",
+                    zip_path=None,
+                    manifest_path="m",
+                )
+            )
+        win.project_bar.refresh_state()
+        assert "Manufacturing" in win.project_bar.next_btn.text()
 
         win.project_bar.theme_btn.click()
         assert ctx.settings.theme == "light"
         assert "#f5f7fa" in win.styleSheet()
     finally:
         win.close()
+
+
+def test_command_palette_and_launch_in_kicad(qtbot, tmp_path: Path, monkeypatch):
+    triggered: list[str] = []
+    dlg = CommandPaletteDialog(
+        [
+            ("Module", "Dashboard", lambda: triggered.append("dash")),
+            ("Module", "Portable Exporter", lambda: triggered.append("port")),
+            ("Action", "Quick Backup Active Project", lambda: triggered.append("bkp")),
+        ]
+    )
+    qtbot.addWidget(dlg)
+    dlg.query_edit.setText("port")
+    assert dlg.results_list.count() == 1
+    dlg._execute_current()
+    assert triggered == ["port"]
+
+    pro = tmp_path / "demo.kicad_pro"
+    pro.write_text("{}", encoding="utf-8")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_cli = fake_bin / "kicad-cli.exe"
+    fake_gui = fake_bin / "kicad.exe"
+    fake_cli.write_bytes(b"")
+    fake_gui.write_bytes(b"")
+    spawned: list[list[str]] = []
+    monkeypatch.setattr(kp.subprocess, "Popen", lambda cmd: spawned.append(cmd))
+    cmd = kp.launch_in_kicad(pro, kicad_cli_path=fake_cli)
+    assert cmd == [str(fake_gui), str(pro)]
+    assert spawned == [cmd]
+
+
+def test_callable_worker_signals(qtbot):
+    from application.ui_components import CallableWorker
+
+    res: list[object] = []
+    errs: list[str] = []
+    w1 = CallableWorker(lambda: {"ok": 42})
+    w1.finished_ok.connect(res.append)
+    w1.start()
+    qtbot.waitUntil(lambda: bool(res), timeout=5000)
+    assert res == [{"ok": 42}]
+
+    w2 = CallableWorker(lambda: (_ for _ in ()).throw(RuntimeError("worker fail")))
+    w2.failed.connect(errs.append)
+    w2.start()
+    qtbot.waitUntil(lambda: bool(errs), timeout=5000)
+    assert errs == ["worker fail"]

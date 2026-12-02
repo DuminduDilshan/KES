@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import zipfile
 from dataclasses import dataclass, field
@@ -264,3 +265,32 @@ def open_in_kicad(project: KiCadProject, kicad_gui: Path | None) -> None:
         os.startfile(project.project_file)  # type: ignore[attr-defined]
     else:
         raise ProjectError("KiCad executable not available")
+
+
+def launch_in_kicad(project_file: Path, kicad_cli_path: Path | None = None) -> list[str]:
+    """Launch ``project_file`` in the KiCad desktop application without blocking."""
+    pf = Path(project_file)
+    if not pf.is_file():
+        raise ProjectError(f"KiCad project file not found: {pf}")
+
+    gui_exe: Path | None = None
+    if kicad_cli_path is not None:
+        cli_p = Path(kicad_cli_path)
+        for cand_name in ("kicad.exe", "kicad"):
+            cand = cli_p.parent / cand_name
+            if cand.is_file():
+                gui_exe = cand
+                break
+    if gui_exe is None:
+        found = shutil.which("kicad.exe") or shutil.which("kicad")
+        if found:
+            gui_exe = Path(found)
+
+    if gui_exe is not None:
+        cmd = [str(gui_exe), str(pf)]
+        subprocess.Popen(cmd)
+        return cmd
+    if os.name == "nt":
+        os.startfile(pf)  # type: ignore[attr-defined]
+        return [str(pf)]
+    raise ProjectError("KiCad executable not found beside kicad-cli or on PATH.")

@@ -157,12 +157,12 @@ def test_rename_modes_and_preserve_multiunit_pads_and_transforms(tmp_path: Path)
 
     prep = tmp_path / "prep"
     models, ref_by_ext, all_refs = prepare_renamed_models(
-        assets.model_files, prep / "KES_3D", cfg.model_base_name, ImportScope.PROJECT
+        assets.model_files, prep / "3D_Models", cfg.model_base_name, ImportScope.PROJECT
     )
     assert [m.name for m in models] == ["TPS5430_Pkg.step", "TPS5430_Pkg.wrl"]
     assert all_refs == [
-        "${KIPRJMOD}/KES_Libraries/KES_3D/TPS5430_Pkg.step",
-        "${KIPRJMOD}/KES_Libraries/KES_3D/TPS5430_Pkg.wrl",
+        "${KIPRJMOD}/KES_Libraries/3D_Models/TPS5430_Pkg.step",
+        "${KIPRJMOD}/KES_Libraries/3D_Models/TPS5430_Pkg.wrl",
     ]
 
     out_sym = prep / "KES_Power.kicad_sym"
@@ -181,8 +181,8 @@ def test_rename_modes_and_preserve_multiunit_pads_and_transforms(tmp_path: Path)
     assert pfp.header_name == "QFN16_Custom"
     assert pfp.pad_numbers == ["1", "2", "EP"]
     assert pfp.models == [
-        "${KIPRJMOD}/KES_Libraries/KES_3D/TPS5430_Pkg.step",
-        "${KIPRJMOD}/KES_Libraries/KES_3D/TPS5430_Pkg.wrl",
+        "${KIPRJMOD}/KES_Libraries/3D_Models/TPS5430_Pkg.step",
+        "${KIPRJMOD}/KES_Libraries/3D_Models/TPS5430_Pkg.wrl",
     ]
     mod_ast = parse_sexpr(out_fp.read_text(encoding="utf-8"))
     mdl_nodes = find_children(mod_ast, "model")
@@ -198,3 +198,35 @@ def test_rename_modes_and_preserve_multiunit_pads_and_transforms(tmp_path: Path)
     out_fp_g = prep / "Global.kicad_mod"
     pfp_g = rewrite_footprint_file(assets.footprint_file, out_fp_g, cfg, ref_global, global_refs)
     assert pfp_g.models[0] == "${KES_3D_MODELS}/Global_Pkg.step"
+
+
+def test_apply_model_transform_to_footprint_and_widget(qtbot, tmp_path: Path):
+    from modules.lcsc_importer.ui.model_3d_preview import (
+        Model3DPreviewWidget,
+        apply_model_transform_to_footprint,
+    )
+
+    fp = tmp_path / "Sample.kicad_mod"
+    fp.write_text(
+        '(footprint "Sample"\n'
+        '  (layer "F.Cu")\n'
+        '  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu"))\n'
+        '  (model "${KIPRJMOD}/KES_Libraries/3D_Models/Sample.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))\n'
+        ')\n',
+        encoding="utf-8",
+    )
+    apply_model_transform_to_footprint(fp, (1.5, -0.5, 0.25), (0.0, 0.0, 180.0))
+    mod_ast = parse_sexpr(fp.read_text(encoding="utf-8"))
+    mdl_nodes = find_children(mod_ast, "model")
+    assert ["offset", ["xyz", "1.5", "-0.5", "0.25"]] in mdl_nodes[0]
+    assert ["rotate", ["xyz", "0", "0", "180"]] in mdl_nodes[0]
+
+    w = Model3DPreviewWidget()
+    qtbot.addWidget(w)
+    w.rot_z_combo.setCurrentIndex(2)  # 180°
+    w.offset_x_spin.setValue(1.5)
+    off, rot = w.current_transform()
+    assert off == (1.5, 0.0, 0.0)
+    assert rot == (0.0, 0.0, 180.0)
+    w.reset_transform()
+    assert w.current_transform() == ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))

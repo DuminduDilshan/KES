@@ -80,10 +80,12 @@ class PortablePipelineSession:
         bundle: AnalysisBundle,
         schematic: SchematicAnalysis,
         pcb: PCBAnalysis,
+        path_context=None,
     ):
         self.bundle = bundle
         self.schematic = schematic
         self.pcb = pcb
+        self.path_context = path_context
 
     def preview(self, config: ExportConfig) -> ExportPreview:
         self.bundle.export_mode = config.mode
@@ -163,7 +165,7 @@ def analyze_project_dependencies(
         kicad_version=kicad_ver,
         extra_search_dirs=list(extra_search_dirs or []),
     )
-    return PortablePipelineSession(bundle, sch, pcb)
+    return PortablePipelineSession(bundle, sch, pcb, path_context=pctx)
 
 
 def execute_export(
@@ -203,7 +205,14 @@ def execute_export(
         if config.mode == ExportMode.DEPENDENCY_LIBRARY_PACKAGE:
             rewrites = stage_library_package_export(bundle, session.schematic, session.pcb, config, work_dir)
         else:
-            rewrites = stage_project_export(bundle, session.schematic, session.pcb, config, work_dir)
+            rewrites = stage_project_export(
+                bundle,
+                session.schematic,
+                session.pcb,
+                config,
+                work_dir,
+                path_context=session.path_context,
+            )
 
         status, checks = validate_exported_package(work_dir, bundle, config, cli=cli)
 

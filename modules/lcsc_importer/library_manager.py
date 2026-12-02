@@ -131,7 +131,9 @@ def install_component_atomic(
 
     try:
         layout.library_root.mkdir(parents=True, exist_ok=True)
+        layout.symbol_lib_path.parent.mkdir(parents=True, exist_ok=True)
         layout.footprint_lib_dir.mkdir(parents=True, exist_ok=True)
+        layout.manifest_path.parent.mkdir(parents=True, exist_ok=True)
         if prepared_models:
             layout.model_dir.mkdir(parents=True, exist_ok=True)
 

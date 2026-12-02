@@ -5,18 +5,34 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QComboBox,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
+from sqlalchemy import func, select
 
 from application.application_context import ApplicationContext
+from database.models import (
+    BOMRecord,
+    Component,
+    LCSCImportRecord,
+    PortableExportRecord,
+    Project,
+    ValidationReport,
+    ZipImportRecord,
+)
+from integrations.kicad_project import launch_in_kicad
 
 
 class StatusBadge(QLabel):
@@ -276,8 +292,88 @@ class SidebarSection(QWidget):
         return any_match
 
 
+def compute_project_workflow_state(ctx: ApplicationContext) -> dict:
+    """Inspect active project status & latest DB validation/export records for live workflow cues."""
+    proj = ctx.current_project
+    state = {
+        "has_project": proj is not None,
+        "project_name": proj.name if proj is not None else "",
+        "parts_count": 0,
+        "erc_status": "missing",  # ok | issues | missing
+        "drc_status": "missing",  # ok | issues | missing
+        "bom_count": 0,
+        "export_status": "missing",
+        "next_label": "Next: Open / Create Project →",
+        "next_target": "Projects",
+    }
+    try:
+        with ctx.db.session() as s:
+            c_cnt = int(s.execute(select(func.count(Component.id))).scalar_one() or 0)
+            l_cnt = int(s.execute(select(func.count(LCSCImportRecord.id))).scalar_one() or 0)
+            z_cnt = int(s.execute(select(func.count(ZipImportRecord.id))).scalar_one() or 0)
+            state["parts_count"] = max(c_cnt, l_cnt + z_cnt)
+
+            if proj is None:
+                return state
+
+            proj_rec = s.execute(
+                select(Project).where(Project.project_file == str(proj.project_file))
+            ).scalar_one_or_none()
+            if proj_rec is None:
+                proj_rec = s.execute(select(Project).where(Project.name == proj.name)).scalar_one_or_none()
+
+            if proj_rec is not None:
+                erc_rep = s.execute(
+                    select(ValidationReport)
+                    .where(ValidationReport.project_id == proj_rec.id, ValidationReport.report_type == "erc")
+                    .order_by(ValidationReport.id.desc())
+                    .limit(1)
+                ).scalar_one_or_none()
+                if erc_rep is not None:
+                    state["erc_status"] = "ok" if erc_rep.status.lower() == "ok" else "issues"
+
+                drc_rep = s.execute(
+                    select(ValidationReport)
+                    .where(ValidationReport.project_id == proj_rec.id, ValidationReport.report_type == "drc")
+                    .order_by(ValidationReport.id.desc())
+                    .limit(1)
+                ).scalar_one_or_none()
+                if drc_rep is not None:
+                    state["drc_status"] = "ok" if drc_rep.status.lower() == "ok" else "issues"
+
+                state["bom_count"] = int(
+                    s.execute(select(func.count(BOMRecord.id)).where(BOMRecord.project_id == proj_rec.id)).scalar_one()
+                    or 0
+                )
+
+            exp_rec = s.execute(
+                select(PortableExportRecord)
+                .where(PortableExportRecord.project_name == proj.name)
+                .order_by(PortableExportRecord.id.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if exp_rec is not None:
+                state["export_status"] = exp_rec.portability_status
+
+        if state["erc_status"] != "ok":
+            state["next_label"] = "Next: Run Schematic ERC →"
+            state["next_target"] = "Schematic Assistant"
+        elif state["drc_status"] != "ok":
+            state["next_label"] = "Next: Run PCB DRC →"
+            state["next_target"] = "PCB Assistant"
+        elif state["export_status"] == "missing":
+            state["next_label"] = "Next: Export Portable ZIP →"
+            state["next_target"] = "Portable Exporter"
+        else:
+            state["next_label"] = "Next: Manufacturing Package →"
+            state["next_target"] = "Manufacturing"
+    except Exception:  # noqa: BLE001
+        pass
+    return state
+
+
 class ProjectContextBar(QFrame):
-    """Persistent top bar showing active project, KiCad status, quick backup, theme & next step."""
+    """Persistent top bar showing active project, KiCad launcher, backup, theme & live next step."""
 
     open_project_requested = Signal()
 
@@ -302,13 +398,18 @@ class ProjectContextBar(QFrame):
         lay.addWidget(lbl)
 
         self.project_combo = QComboBox()
-        self.project_combo.setMinimumWidth(240)
+        self.project_combo.setMinimumWidth(220)
         self.project_combo.activated.connect(self._on_recent_selected)
         lay.addWidget(self.project_combo)
 
         self.open_btn = QPushButton("Open...")
         self.open_btn.clicked.connect(lambda: self.open_project_requested.emit())
         lay.addWidget(self.open_btn)
+
+        self.kicad_open_btn = QPushButton("Open in KiCad")
+        self.kicad_open_btn.setEnabled(False)
+        self.kicad_open_btn.clicked.connect(self._open_in_kicad)
+        lay.addWidget(self.kicad_open_btn)
 
         self.backup_btn = QPushButton("Quick Backup")
         self.backup_btn.setEnabled(False)
@@ -317,7 +418,7 @@ class ProjectContextBar(QFrame):
 
         lay.addStretch(1)
 
-        self.next_btn = QPushButton("Next: Open Project →")
+        self.next_btn = QPushButton("Next: Open / Create Project →")
         self.next_btn.setObjectName("Primary")
         self.next_btn.clicked.connect(lambda: self.navigate(self._next_target))
         lay.addWidget(self.next_btn)
@@ -334,18 +435,19 @@ class ProjectContextBar(QFrame):
 
     def refresh_state(self) -> None:
         proj = self.ctx.current_project
+        wf = compute_project_workflow_state(self.ctx)
         self.project_combo.blockSignals(True)
         self.project_combo.clear()
         if proj is None:
             self.project_combo.addItem("(No project open)", "")
-            self._next_target = "Projects"
-            self.next_btn.setText("Next: Open / Create Project →")
             self.backup_btn.setEnabled(False)
+            self.kicad_open_btn.setEnabled(False)
         else:
             self.project_combo.addItem(f"{proj.name}  ({proj.directory.name})", str(proj.project_file))
-            self._next_target = "Add Component"
-            self.next_btn.setText("Next: Add Component →")
             self.backup_btn.setEnabled(True)
+            self.kicad_open_btn.setEnabled(True)
+        self._next_target = wf["next_target"]
+        self.next_btn.setText(wf["next_label"])
         for p in self.ctx.settings.recent_projects:
             if proj is None or Path(p) != proj.project_file:
                 self.project_combo.addItem(f"{Path(p).stem} — {Path(p).parent.name}", p)
@@ -371,6 +473,16 @@ class ProjectContextBar(QFrame):
         except Exception:  # noqa: BLE001
             self.refresh_state()
 
+    def _open_in_kicad(self) -> None:
+        if self.ctx.current_project is None:
+            return
+        try:
+            cli_p = self.ctx.kicad.cli_path if self.ctx.kicad is not None else None
+            launch_in_kicad(self.ctx.current_project.project_file, kicad_cli_path=cli_p)
+            self.ctx.status_message.emit(f"Launched KiCad for {self.ctx.current_project.name}")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Could Not Open KiCad", str(exc))
+
     def _quick_backup(self) -> None:
         if self.ctx.current_project is not None:
             self.ctx.backup_current_project("quick")
@@ -378,3 +490,73 @@ class ProjectContextBar(QFrame):
     def _toggle_theme(self) -> None:
         nxt = "light" if self.ctx.settings.theme == "dark" else "dark"
         self.ctx.set_theme(nxt)
+
+
+class CommandPaletteDialog(QDialog):
+    """Quick keyboard command palette (Ctrl+K) for modules, actions & recent projects."""
+
+    def __init__(
+        self,
+        entries: list[tuple[str, str, Callable[[], None]]],
+        parent: QWidget | None = None,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Quick Command Palette")
+        self.resize(520, 360)
+        self._entries = entries
+        self._callbacks: list[Callable[[], None]] = []
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(8)
+
+        self.query_edit = QLineEdit()
+        self.query_edit.setPlaceholderText("Type a module, action, or recent project...")
+        self.query_edit.textChanged.connect(self._populate)
+        self.query_edit.returnPressed.connect(self._execute_current)
+        lay.addWidget(self.query_edit)
+
+        self.results_list = QListWidget()
+        self.results_list.itemActivated.connect(lambda _item: self._execute_current())
+        lay.addWidget(self.results_list, 1)
+
+        self._populate("")
+        self.query_edit.setFocus()
+
+    def _populate(self, query: str) -> None:
+        q = query.strip().lower()
+        self.results_list.clear()
+        self._callbacks.clear()
+        for category, label, cb in self._entries:
+            combined = f"{category} {label}".lower()
+            if q and q not in combined:
+                continue
+            item = QListWidgetItem(f"[{category}]  {label}")
+            self.results_list.addItem(item)
+            self._callbacks.append(cb)
+        if self.results_list.count() > 0:
+            self.results_list.setCurrentRow(0)
+
+    def _execute_current(self) -> None:
+        row = self.results_list.currentRow()
+        if 0 <= row < len(self._callbacks):
+            cb = self._callbacks[row]
+            self.accept()
+            cb()
+
+
+class CallableWorker(QThread):
+    """Generic background QThread executing a zero-arg callable safely off the UI thread."""
+
+    finished_ok = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, fn: Callable[[], object], parent: QWidget | None = None):
+        super().__init__(parent)
+        self._fn = fn
+
+    def run(self) -> None:
+        try:
+            self.finished_ok.emit(self._fn())
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))

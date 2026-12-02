@@ -114,6 +114,32 @@ class ComponentService:
         with self.db.session() as s:
             return list(s.execute(stmt).scalars().all())
 
+    def find_potential_duplicates(
+        self,
+        mpn: str = "",
+        lcsc_id: str = "",
+        symbol_name: str = "",
+    ) -> list[Component]:
+        """Return existing indexed Components matching MPN, LCSC ID, or symbol name (case-insensitive)."""
+        clauses = []
+        mpn_c = mpn.strip().lower()
+        lcsc_c = lcsc_id.strip().lower()
+        sym_c = symbol_name.strip().lower()
+        if mpn_c:
+            clauses.append(func.lower(Component.part_number) == mpn_c)
+        if sym_c:
+            clauses.append(func.lower(Component.symbol_name) == sym_c)
+        if lcsc_c:
+            sup_sub = select(ComponentSupplier.component_id).where(
+                func.lower(ComponentSupplier.supplier_part_number) == lcsc_c
+            )
+            clauses.append(Component.id.in_(sup_sub))
+        if not clauses:
+            return []
+        stmt = select(Component).where(or_(*clauses)).order_by(Component.id.desc()).limit(10)
+        with self.db.session() as s:
+            return list(s.execute(stmt).scalars().all())
+
     def distinct_facets(self) -> dict[str, list[str]]:
         with self.db.session() as s:
             mfrs = sorted(

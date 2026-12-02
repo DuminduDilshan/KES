@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QTabWidget,
     QVBoxLayout,
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from application.application_context import ApplicationContext
-from application.ui_components import StatusBadge, WorkflowStepper
+from application.ui_components import CallableWorker, StatusBadge, WorkflowStepper
 from application.ui_helpers import make_page_header
 from core.exceptions import KESError
 from modules.project_dependency_manager.analyzers.project_analyzer import AmbiguousProjectError
@@ -69,10 +70,17 @@ class PortableExporterPage(QWidget):
         self.flow_action_btn.setObjectName("Primary")
         self.flow_action_btn.setVisible(False)
         self.flow_action_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(self._quick_target_idx))
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setMaximumWidth(140)
+        self.progress.setMaximumHeight(12)
+        self.progress.setVisible(False)
         blay.addWidget(self.flow_badge)
         blay.addWidget(self.flow_lbl, 1)
+        blay.addWidget(self.progress)
         blay.addWidget(self.flow_action_btn)
         lay.addWidget(banner)
+        self._analysis_worker: CallableWorker | None = None
 
         self.tabs = QTabWidget()
         self.import_sub = ImportProjectSubPage(ctx, self.run_analysis)
@@ -180,6 +188,55 @@ class PortableExporterPage(QWidget):
         self._populate_all()
         self._update_flow_banner()
         self.tabs.setCurrentWidget(self.overview_sub)
+
+    def run_analysis_async(self, input_path: Path, selected_project: Path | None = None) -> None:
+        """Non-blocking background variant using CallableWorker for large multi-sheet projects."""
+        if self.session is not None:
+            self.session.cleanup()
+            self.session = None
+        cli = None
+        if self.ctx.kicad is not None:
+            try:
+                cli = self.ctx.cli()
+            except KESError:
+                cli = None
+        custom_dirs = [Path(p) for p in self.ctx.settings.custom_library_dirs if p]
+        self.progress.setVisible(True)
+        self.flow_badge.set_status("Scanning...", "info")
+        self.flow_lbl.setText(f"Analyzing {input_path.name} in background...")
+
+        def _task() -> PortablePipelineSession:
+            return analyze_project_dependencies(
+                input_path,
+                selected_project_file=selected_project,
+                db=self.ctx.db,
+                cli=cli,
+                custom_library_dirs=custom_dirs,
+                extra_search_dirs=self._extra_dirs,
+                extra_env_vars=self.ctx.settings.extra_env_vars,
+            )
+
+        w = CallableWorker(_task, parent=self)
+        self._analysis_worker = w
+
+        def _ok(sess: PortablePipelineSession) -> None:
+            self._analysis_worker = None
+            self.progress.setVisible(False)
+            self._last_input = (input_path, selected_project)
+            self.session = sess
+            self._populate_all()
+            self._update_flow_banner()
+            self.tabs.setCurrentWidget(self.overview_sub)
+
+        def _fail(err: str) -> None:
+            self._analysis_worker = None
+            self.progress.setVisible(False)
+            self._update_flow_banner()
+            QMessageBox.critical(self, "Analysis failed", err)
+
+        w.finished_ok.connect(_ok)
+        w.failed.connect(_fail)
+        w.start()
 
     def _populate_all(self) -> None:
         if self.session is None:

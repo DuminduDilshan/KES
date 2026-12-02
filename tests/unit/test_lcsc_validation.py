@@ -213,8 +213,8 @@ def test_missing_3d_policy_collision_and_broken_refs(tmp_path: Path):
     assert rep_allowed.missing_3d_requires_confirmation is False
 
     # Archetype 10: Collision blocked until OVERWRITE chosen
-    dest_sym = proj_dir / "KES_Libraries" / "KES_Components.kicad_sym"
-    dest_sym.parent.mkdir(parents=True)
+    dest_sym = proj_dir / "KES_Libraries" / "Symbols" / "KES_Components.kicad_sym"
+    dest_sym.parent.mkdir(parents=True, exist_ok=True)
     dest_sym.write_text(
         '(kicad_symbol_lib (version 20231120) (symbol "NoModelChip" (property "Reference" "U" (at 0 0 0))))',
         encoding="utf-8",

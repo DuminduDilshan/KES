@@ -13,7 +13,10 @@ from modules.lcsc_importer.models import ImportScope, ImportTarget, NamingConfig
 
 GLOBAL_3D_ENV_VAR = "KES_3D_MODELS"
 PROJECT_LIB_DIRNAME = "KES_Libraries"
-MODEL_SUBDIR_NAME = "KES_3D"
+SYMBOLS_SUBDIR_NAME = "Symbols"
+FOOTPRINTS_SUBDIR_NAME = "Footprints"
+MODEL_SUBDIR_NAME = "3D_Models"
+MANIFESTS_SUBDIR_NAME = "Manifests"
 
 
 @dataclass
@@ -39,15 +42,15 @@ def resolve_destination_layout(config: NamingConfig, target: ImportTarget) -> De
             raise KESError("A KiCad project directory is required for project-local LCSC import.")
         proj_dir = target.project_dir.resolve()
         lib_root = proj_dir / PROJECT_LIB_DIRNAME
-        sym_lib = lib_root / f"{config.library_nickname}.kicad_sym"
-        fp_dir = lib_root / f"{config.footprint_library_nickname}.pretty"
+        sym_lib = lib_root / SYMBOLS_SUBDIR_NAME / f"{config.library_nickname}.kicad_sym"
+        fp_dir = lib_root / FOOTPRINTS_SUBDIR_NAME / f"{config.footprint_library_nickname}.pretty"
         fp_file = fp_dir / f"{config.footprint_name}.kicad_mod"
         mdl_dir = lib_root / MODEL_SUBDIR_NAME
-        manifest = lib_root / "KES_Components.json"
+        manifest = lib_root / MANIFESTS_SUBDIR_NAME / "KES_Components.json"
         sym_tbl = proj_dir / "sym-lib-table"
         fp_tbl = proj_dir / "fp-lib-table"
-        sym_uri = f"${{KIPRJMOD}}/{PROJECT_LIB_DIRNAME}/{sym_lib.name}"
-        fp_uri = f"${{KIPRJMOD}}/{PROJECT_LIB_DIRNAME}/{fp_dir.name}"
+        sym_uri = f"${{KIPRJMOD}}/{PROJECT_LIB_DIRNAME}/{SYMBOLS_SUBDIR_NAME}/{sym_lib.name}"
+        fp_uri = f"${{KIPRJMOD}}/{PROJECT_LIB_DIRNAME}/{FOOTPRINTS_SUBDIR_NAME}/{fp_dir.name}"
         return DestinationLayout(
             scope=ImportScope.PROJECT,
             library_root=lib_root,
@@ -65,11 +68,11 @@ def resolve_destination_layout(config: NamingConfig, target: ImportTarget) -> De
 
     lib_root = (target.global_root or (paths.library_dir() / "KES_Global")).resolve()
     kcfg = (target.kicad_config_dir or global_kicad_config_dir()).resolve()
-    sym_lib = lib_root / f"{config.library_nickname}.kicad_sym"
-    fp_dir = lib_root / f"{config.footprint_library_nickname}.pretty"
+    sym_lib = lib_root / SYMBOLS_SUBDIR_NAME / f"{config.library_nickname}.kicad_sym"
+    fp_dir = lib_root / FOOTPRINTS_SUBDIR_NAME / f"{config.footprint_library_nickname}.pretty"
     fp_file = fp_dir / f"{config.footprint_name}.kicad_mod"
     mdl_dir = lib_root / MODEL_SUBDIR_NAME
-    manifest = lib_root / "KES_Components.json"
+    manifest = lib_root / MANIFESTS_SUBDIR_NAME / "KES_Components.json"
     return DestinationLayout(
         scope=ImportScope.GLOBAL,
         library_root=lib_root,

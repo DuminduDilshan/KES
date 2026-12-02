@@ -96,3 +96,52 @@ def test_complete_manufacturing_package_and_preflight_block(qtbot, tmp_path, fix
     win.open_module("Manufacturing")
     assert isinstance(win._pages_by_name["Manufacturing"], ManufacturingPage)
     ctx.shutdown()
+
+
+def test_export_turnkey_jlcpcb_bom_and_cpl(tmp_path: Path):
+    import csv
+    from core.services.bom_service import BOMLine, BOMReport
+    from core.services.manufacturing_service import export_turnkey_assembly_files
+
+    report = BOMReport(
+        project_name="Demo",
+        lines=[
+            BOMLine(
+                references=["U1"],
+                quantity=1,
+                value="XC6206P332MR",
+                footprint="Package_TO_SOT_SMD:SOT-23",
+                part_number="XC6206",
+                supplier="LCSC",
+                supplier_part_number="C5446",
+            ),
+            BOMLine(
+                references=["R1", "R2"],
+                quantity=2,
+                value="10k",
+                footprint="Resistor_SMD:R_0603",
+                part_number="C25804",
+            ),
+        ],
+    )
+    pos_csv = tmp_path / "Demo_positions_mm.csv"
+    pos_csv.write_text(
+        "Ref,Val,Package,PosX,PosY,Rot,Side\n"
+        "U1,XC6206P332MR,SOT-23,12.50,-4.00,90,top\n"
+        "R1,10k,R_0603,20.00,10.00,0,bottom\n",
+        encoding="utf-8",
+    )
+    bom_p, cpl_p = export_turnkey_assembly_files(report, pos_csv, tmp_path / "asm", vendor="jlcpcb")
+    assert bom_p.name == "BOM_JLCPCB.csv" and cpl_p.name == "CPL_JLCPCB.csv"
+
+    with bom_p.open("r", encoding="utf-8") as fh:
+        bom_rows = list(csv.reader(fh))
+    assert bom_rows[0] == ["Comment", "Designator", "Footprint", "LCSC Part #"]
+    assert bom_rows[1] == ["XC6206P332MR", "U1", "Package_TO_SOT_SMD:SOT-23", "C5446"]
+    assert bom_rows[2][3] == "C25804"
+
+    with cpl_p.open("r", encoding="utf-8") as fh:
+        cpl_rows = list(csv.reader(fh))
+    assert cpl_rows[0] == ["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]
+    assert cpl_rows[1] == ["U1", "12.50mm", "-4.00mm", "Top", "270"]  # 90 + 180 SOT-23 offset
+    assert cpl_rows[2] == ["R1", "20.00mm", "10.00mm", "Bottom", "0"]

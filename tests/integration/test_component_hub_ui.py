@@ -86,6 +86,8 @@ def test_add_component_hub_guided_zip_and_lcsc_flow(qtbot, tmp_path: Path, fixtu
         hub.fp_lib_edit.setText("KES_HubPkg")
         hub.sym_name_edit.setText("HUB_REG_GUIDED")
         hub.mdl_name_edit.setText("HUB_REG_3D")
+        hub.mdl_preview.rot_z_combo.setCurrentIndex(1)  # 90 deg Z rotation
+        hub.mdl_preview.offset_z_spin.setValue(0.5)
 
         # Step 2 -> Step 3 auto-validate -> Install
         hub.validate_and_continue()
@@ -103,19 +105,36 @@ def test_add_component_hub_guided_zip_and_lcsc_flow(qtbot, tmp_path: Path, fixtu
         assert fp_file.is_file()
         assert any(s.name == "HUB_REG_GUIDED" and s.footprint == "KES_HubPkg:HUB_FP" for s in parse_symbol_library(sym_lib))
         assert any("HUB_REG_3D.step" in m for m in parse_footprint_file(fp_file).models)
+        fp_text = fp_file.read_text(encoding="utf-8")
+        assert "(xyz 0 0 0.5)" in fp_text
+        assert "(xyz 0 0 90)" in fp_text
 
-        # Also test LCSC guided flow on AddComponentHubPage
+        # Also test LCSC guided flow into the SAME library nicknames (unified KES_Libraries layout)
+        hub.mdl_preview.reset_transform()
         stage_dir = tmp_path / "lcsc_stage"
         stage_dir.mkdir()
         _write_sample_staged_files(stage_dir, with_3d=True)
         assets = scan_staged_assets("C2040", stage_dir, backend_version="1.0.1", raw_logs="ok")
         hub.load_lcsc_assets(assets)
         assert hub.stack.currentIndex() == 1
+        assert hub.dup_banner.isHidden() is True
+        hub.sym_lib_edit.setText("KES_HubLib")
+        hub.fp_lib_edit.setText("KES_HubPkg")
         hub.validate_and_continue()
         assert hub.install_btn.isEnabled() is True, hub.valid_details_lbl.text()
         hub.start_install()
         assert not modal_errors
         assert not hub.post_install_card.isHidden()
+
+        # Reloading C2040 triggers Duplicate Component Guard notice
+        hub.load_lcsc_assets(assets)
+        assert hub.dup_banner.isHidden() is False
+        assert "Already in library" in hub.dup_banner.text()
+
+        # Both ZIP & LCSC symbols coexist inside the exact same .kicad_sym & .pretty!
+        combined_syms = {s.name for s in parse_symbol_library(sym_lib)}
+        assert {"HUB_REG_GUIDED", "TPS5430DDAR"} <= combined_syms
+        assert (proj_dir / "KES_Libraries" / "Footprints" / "KES_HubPkg.pretty" / "SOIC-8_EP.kicad_mod").is_file()
 
         # Unified History lists both LCSC and ZIP imports
         hub.tabs.setCurrentIndex(1)

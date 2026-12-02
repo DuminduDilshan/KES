@@ -70,7 +70,7 @@ def test_project_local_multi_part_install_db_and_real_kicad_cli(tmp_path: Path):
     sum1 = ctrl.install(prep1, a1, c1, t1, rep1)
     assert sum1.symbol_identifier == "KES_Components:TPS5430_Buck"
     assert sum1.footprint_identifier == "KES_Footprints:TPS5430_SOIC8"
-    assert sum1.model_refs == ["${KIPRJMOD}/KES_Libraries/KES_3D/TPS5430_3D.step"]
+    assert sum1.model_refs == ["${KIPRJMOD}/KES_Libraries/3D_Models/TPS5430_3D.step"]
 
     # Part 2: C14663 -> appended into SAME KES_Components.kicad_sym & KES_Footprints.pretty!
     a2 = _build_component_stage(
@@ -104,14 +104,14 @@ def test_project_local_multi_part_install_db_and_real_kicad_cli(tmp_path: Path):
     assert syms["TPS5430_Buck"].footprint == "KES_Footprints:TPS5430_SOIC8"
     assert syms["C_100nF_0603"].footprint == "KES_Footprints:C_0603"
 
-    pfp1 = parse_footprint_file(proj_dir / "KES_Libraries" / "KES_Footprints.pretty" / "TPS5430_SOIC8.kicad_mod")
-    assert pfp1.models == ["${KIPRJMOD}/KES_Libraries/KES_3D/TPS5430_3D.step"]
+    pfp1 = parse_footprint_file(proj_dir / "KES_Libraries" / "Footprints" / "KES_Footprints.pretty" / "TPS5430_SOIC8.kicad_mod")
+    assert pfp1.models == ["${KIPRJMOD}/KES_Libraries/3D_Models/TPS5430_3D.step"]
 
     # Library tables registered once without duplicates
     _, s_entries = read_library_table(proj_dir / "sym-lib-table", "sym")
     _, f_entries = read_library_table(proj_dir / "fp-lib-table", "fp")
     assert [e.name for e in s_entries] == ["KES_Components"]
-    assert s_entries[0].uri == "${KIPRJMOD}/KES_Libraries/KES_Components.kicad_sym"
+    assert s_entries[0].uri == "${KIPRJMOD}/KES_Libraries/Symbols/KES_Components.kicad_sym"
     assert [e.name for e in f_entries] == ["KES_Footprints"]
 
     # Manifest & DB records persist and ComponentService searches by LCSC ID
@@ -160,7 +160,7 @@ def test_global_install_overwrite_and_rollback(tmp_path: Path, monkeypatch):
     assert summary.model_refs == ["${KES_3D_MODELS}/Buck_3D_G.step"]
 
     kjson = json.loads((kcfg / "kicad_common.json").read_text(encoding="utf-8"))
-    assert kjson["environment"]["vars"]["KES_3D_MODELS"] == str((global_root / "KES_3D").resolve())
+    assert kjson["environment"]["vars"]["KES_3D_MODELS"] == str((global_root / "3D_Models").resolve())
 
     # Re-importing without OVERWRITE fails collision check
     rep_dup, _prep_dup = ctrl.prepare_and_validate(a, cfg, target)

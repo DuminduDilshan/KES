@@ -1,6 +1,6 @@
-# KiCad Engineering Suite (KES) — v2.2.0
+# KiCad Engineering Suite (KES) — v2.4.0
 
-Modular desktop engineering workspace that complements **KiCad 10** with unified library importing (**Universal ZIP** & **LCSC / EasyEDA**), a **100% editable Portable Exporter**, **Component Library Manager**, **Circuit Blocks**, **Schematic & PCB Assistants**, **Engineering Calculators**, **BOM Manager**, **AI Datasheet Assistant**, **3D/Mechanical checks**, **Manufacturing outputs**, and **Reports & Backup/Restore**.
+Modular desktop engineering workspace complementing **KiCad 10** across **17 workflow-grouped modules**: guided **Add Component Hub** (LCSC, Universal ZIP & local libraries), **Portable Exporter**, **Component Library Manager**, **Circuit Blocks**, **Schematic & PCB Assistants**, **Engineering Calculators**, **BOM Manager**, **Manufacturing** (with turnkey JLCPCB/PCBWay BOM + CPL CSVs), **3D / Mechanical**, **AI Datasheet Assistant**, **Reports**, and **Settings**.
 
 - **Full Project Reference:** [PROJECT_INFO.md](PROJECT_INFO.md)
 - **Original Project Specification:** [KiCad_Engineering_Suite_Full_Project_Document.md](KiCad_Engineering_Suite_Full_Project_Document.md)
@@ -8,12 +8,14 @@ Modular desktop engineering workspace that complements **KiCad 10** with unified
 
 ---
 
-## Highlights (16 Live Modules)
+## Highlights (17 Live Modules)
 
-- **Universal ZIP Component Importer (`v2.2.0`)** — Provider-independent component `.zip` importer (SnapEDA, Ultra Librarian, vendor CAD) with archive security checks (CRC, traversal, symlink, ZIP bomb), content-signature format detection, legacy KiCad `.lib`/`.mod` conversion via `kicad-cli`, 4-way compatibility reporting, multi-symbol/footprint/3D/datasheet selection & live SVG + 3D previews, template-based naming (`{orig}/{mpn}/{mfr}/{pkg}/{zip}/{prefix}`), atomic installation with rollback, JSON manifests, Bulk ZIP import, and Import History (`zip_imports`).
-- **LCSC Component Importer (`v2.1.0`)** — Isolated `easyeda2kicad` retrieval by LCSC part number, interactive shaded/wireframe 3D preview + Symbol/Footprint SVG previews, editable naming presets, pin/pad parity checks, and atomic project-local (`KES_Libraries/`) or global (`${KES_3D_MODELS}`) installation.
-- **Portable Exporter (`v2.0` / `v2.0.1`)** — Analyzes schematic, PCB, symbol, footprint, 3D model, and datasheet dependencies across 7 resolution tiers, supports **Include All** custom inventory packaging, rewrites `${KIPRJMOD}` links cleanly with preserved 3D transforms, validates exported projects in an isolated `KICAD_CONFIG_HOME` environment with `kicad-cli`, and builds deterministic standalone `.zip` bundles + HTML/JSON/CSV audit reports.
-- **Complete Design & Manufacturing Workspace** — **Dashboard**, **Projects**, **Components** (`Import Library...`, `Import from LCSC...`, `Import from ZIP...`), **Circuit Blocks**, **Schematic Assistant**, **PCB Assistant**, **Engineering Calculator**, **BOM Manager** (with `.xlsx` export), **AI Assistant** (PDF datasheet citations & approval gates), **3D / Mechanical**, **Manufacturing** (pre-flight ERC/DRC + Gerbers/drill/pos release bundles), **Reports**, and **Settings**.
+- **Flow-Managed Workspace (`v2.3`–`v2.4`):** Collapsible 5-stage sidebar (`Setup`, `Libraries & Parts`, `Design & Review`, `Build & Release`, `Utilities`), persistent top **Project Context Bar** (switcher, **Open in KiCad**, **Quick Backup**, Dark/Light toggle, live **Next Step →** button powered by ERC/DRC/Export DB state), **`Ctrl+K` Command Palette**, and **Guided Mode** with collapsible `AdvancedDrawer` panels.
+- **Unified Add Component Hub + LCSC & Universal ZIP Importers (`v2.1`–`v2.4`):**
+  - 3-step guided onboarding (`Select Source` → `Preview & Name` → `Review & Install`) writing to a unified `KES_Libraries/{Symbols,Footprints,3D_Models,Datasheets,Manifests}` layout so LCSC & vendor ZIP components coexist cleanly in shared libraries.
+  - Archive security checks (CRC, traversal, symlink, ZIP bomb), `kicad-cli` legacy `.lib`/`.mod` upgrades, interactive shaded/wireframe **3D Orientation controls** (Z-rotation & X/Y/Z mm offsets saved into `.kicad_mod`), **Duplicate Component Guard**, and **Pin ↔ Pad Remapper** for mismatched vendor pins.
+- **Portable Exporter (`v2.0`–`v2.4`):** 7-tier dependency resolution, **Include All** inventory option, automatic 3D collection for sibling footprints in custom `.pretty` folders, verified `${KIPRJMOD}` AST rewriting, isolated `KICAD_CONFIG_HOME` ERC/DRC validation, HTML/JSON/CSV reports, and deterministic `.zip` packaging.
+- **Turnkey Manufacturing & Design Tools:** Grouped BOM + XLSX export, pre-flight gated Gerbers/drill/positions + **JLCPCB `BOM_JLCPCB.csv` / `CPL_JLCPCB.csv`** (with standard package rotation offsets), reusable hierarchical circuit blocks, hardware calculators, and page-cited PDF datasheet assistant.
 
 ---
 
@@ -28,7 +30,7 @@ pip install easyeda2kicad
 python main.py
 ```
 
-Build a standalone distribution:
+Build standalone distribution:
 
 ```powershell
 .\scripts\build_dist.ps1
@@ -36,18 +38,20 @@ Build a standalone distribution:
 
 ---
 
-## Running Tests
+## Running Tests & CI
 
-The test suite comprises **35 test files** (**6 integration** + **29 unit**, **136 tests** verified passing on `v2.2.0`):
+The suite contains **37 test files** (**145 tests** verified passing on `v2.4.0`):
 
 ```powershell
-# Run the full suite headlessly on Windows:
+# Run full suite headlessly on Windows:
 $env:QT_QPA_PLATFORM="offscreen"
 .\.venv\Scripts\python.exe -m pytest -v
 
 # Skip tests requiring a local KiCad 10 installation:
 .\.venv\Scripts\python.exe -m pytest -m "not kicad" -v
 ```
+
+Automated headless CI is configured in [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 ---
 
@@ -56,14 +60,15 @@ $env:QT_QPA_PLATFORM="offscreen"
 | Folder / File | Purpose |
 |---|---|
 | `main.py` | Desktop GUI application entry point |
-| `application/` | `KESMainWindow` (16 modules), `ApplicationContext`, theme, settings & UI helpers |
+| `application/` | `KESMainWindow`, `ui_components.py` design system, `ApplicationContext`, themes & settings |
 | `core/` | Paths (`KES_HOME` / `%APPDATA%\KES`), logging, exceptions, models & 10 core domain services |
-| `integrations/` | All KiCad 10 & S-expression logic (`kicad-cli`, parsers, schematics, PCBs, `sym/fp-lib-table`) |
+| `integrations/` | All KiCad 10 & S-expression logic (`kicad-cli`, parsers, schematics, PCBs, `sym/fp-lib-table`, KiCad launcher) |
 | `database/` | SQLAlchemy ORM models & ordered SQLite schema migrations (`v1`–`v9`) |
-| `modules/` | Feature UIs & pipelines, including `project_dependency_manager/`, `lcsc_importer/`, and `universal_zip_importer/` |
+| `modules/` | Feature modules including `component_hub/`, `lcsc_importer/`, `universal_zip_importer/`, `project_dependency_manager/` |
 | `docs/` | Architecture, user, developer, test plan & Portable Exporter documentation |
 | `scripts/` | Build/packaging script ([build_dist.ps1](scripts/build_dist.ps1)) |
-| `tests/` | Unit & integration test suites + KiCad fixture projects |
+| `.github/workflows/` | GitHub Actions CI ([ci.yml](.github/workflows/ci.yml)) |
+| `tests/` | 7 integration + 30 unit test files + KiCad fixture projects |
 
 ---
 
@@ -71,4 +76,4 @@ $env:QT_QPA_PLATFORM="offscreen"
 
 - **Non-destructive inspection:** Opening a KiCad project never modifies its files.
 - **Backups & atomic rollback:** Project edits create timestamped backups; LCSC & ZIP installers stage, validate, and roll back automatically on failure.
-- **Verified CAD outputs:** KiCad CLI syntax checks, ERC, and DRC verify library upgrades, schematic edits, and standalone portable exports whenever KiCad 10 is present.
+- **Verified CAD outputs:** KiCad CLI syntax checks, ERC, and DRC verify library upgrades, schematic edits, manufacturing outputs, and standalone portable exports whenever KiCad 10 is present.

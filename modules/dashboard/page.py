@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 from sqlalchemy import func, select
 
 from application.application_context import ApplicationContext
-from application.ui_components import EmptyStateCard, StatusBadge
+from application.ui_components import EmptyStateCard, StatusBadge, compute_project_workflow_state
 from application.ui_helpers import make_card, make_page_header
 from core.exceptions import KESError
 from database.models import CircuitBlock, Component, ValidationReport
@@ -152,17 +152,43 @@ class DashboardPage(QWidget):
         self.refresh_metrics()
 
     def _on_project_changed(self, project) -> None:
-        has_proj = project is not None
-        self.empty_proj_banner.setVisible(not has_proj)
-        if has_proj:
-            self._stage_badges[0].set_status(project.name, "success")
-            for b in self._stage_badges[1:]:
-                b.set_status("Available", "info")
-        else:
-            self._stage_badges[0].set_status("Start Here", "info")
-            for b in self._stage_badges[1:]:
-                b.set_status("Project Optional", "neutral")
+        self.empty_proj_banner.setVisible(project is None)
+        self._sync_workflow_badges()
         self.refresh_recent()
+
+    def _sync_workflow_badges(self) -> None:
+        wf = compute_project_workflow_state(self.ctx)
+        if not wf["has_project"]:
+            self._stage_badges[0].set_status("Start Here", "info")
+            self._stage_badges[1].set_status(
+                f"{wf['parts_count']} Parts" if wf["parts_count"] else "Add Parts",
+                "success" if wf["parts_count"] else "neutral",
+            )
+            for b in self._stage_badges[2:]:
+                b.set_status("Open Project First", "neutral")
+            return
+
+        self._stage_badges[0].set_status(wf["project_name"], "success")
+        self._stage_badges[1].set_status(
+            f"{wf['parts_count']} Parts" if wf["parts_count"] else "Ready",
+            "success" if wf["parts_count"] else "info",
+        )
+        if wf["erc_status"] == "ok" and wf["drc_status"] == "ok":
+            self._stage_badges[2].set_status("ERC & DRC OK", "success")
+        elif wf["erc_status"] == "issues" or wf["drc_status"] == "issues":
+            self._stage_badges[2].set_status("Issues Found", "warning")
+        else:
+            self._stage_badges[2].set_status("Checks Pending", "info")
+
+        self._stage_badges[3].set_status(
+            f"{wf['bom_count']} BOM Snap" if wf["bom_count"] else "Ready",
+            "success" if wf["bom_count"] else "info",
+        )
+        exp = wf["export_status"]
+        if exp != "missing":
+            self._stage_badges[4].set_status(exp, "success" if "Portable" in exp else "warning")
+        else:
+            self._stage_badges[4].set_status("Not Exported", "info")
 
     def _update_kicad(self, inst) -> None:
         if inst is None:

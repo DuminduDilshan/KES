@@ -159,3 +159,80 @@ def test_keep_full_custom_library_preserves_unused_editable_symbols(tmp_path):
     # Both ESP32-S3-MINI-1 (used) and ESP32-S3-MINI-1U (unused sibling) remain editable in the exported lib!
     exported_names = {s.name for s in parse_symbol_library(out["CustomFull"])}
     assert exported_names == {"ESP32-S3-MINI-1", "ESP32-S3-MINI-1U"}
+
+
+def test_keep_full_custom_pretty_collects_unused_sibling_3d_models(tmp_path: Path):
+    from modules.project_dependency_manager.models import ExportConfig, ExportMode, PortabilityStatus
+    from modules.project_dependency_manager.pipeline import analyze_project_dependencies, execute_export
+
+    proj = tmp_path / "SiblingProj"
+    proj.mkdir()
+    lib_dir = proj / "KES_Libraries"
+    (lib_dir / "Symbols").mkdir(parents=True)
+    fp_dir = lib_dir / "Footprints" / "SharedVendor.pretty"
+    fp_dir.mkdir(parents=True)
+    mdl_dir = lib_dir / "3D_Models"
+    mdl_dir.mkdir(parents=True)
+
+    (mdl_dir / "used.step").write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
+    (mdl_dir / "unused_sibling.step").write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
+
+    (lib_dir / "Symbols" / "SharedLib.kicad_sym").write_text(
+        '(kicad_symbol_lib (version 20231120)\n'
+        '  (symbol "USED_PART" (in_bom yes) (on_board yes)\n'
+        '    (property "Reference" "U" (at 0 0 0))\n'
+        '    (property "Value" "USED_PART" (at 0 0 0))\n'
+        '    (property "Footprint" "SharedVendor:USED_FP" (at 0 0 0))\n'
+        '  )\n'
+        ')\n',
+        encoding="utf-8",
+    )
+    (fp_dir / "USED_FP.kicad_mod").write_text(
+        '(footprint "USED_FP" (layer "F.Cu")\n'
+        '  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu"))\n'
+        '  (model "${KIPRJMOD}/KES_Libraries/3D_Models/used.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))\n'
+        ')\n',
+        encoding="utf-8",
+    )
+    (fp_dir / "UNUSED_SIBLING_FP.kicad_mod").write_text(
+        '(footprint "UNUSED_SIBLING_FP" (layer "F.Cu")\n'
+        '  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu"))\n'
+        '  (model "${KIPRJMOD}/KES_Libraries/3D_Models/unused_sibling.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))\n'
+        ')\n',
+        encoding="utf-8",
+    )
+    (proj / "sym-lib-table").write_text(
+        '(sym_lib_table (version 7)\n  (lib (name "SharedLib")(type "KiCad")(uri "${KIPRJMOD}/KES_Libraries/Symbols/SharedLib.kicad_sym")(options "")(descr ""))\n)\n',
+        encoding="utf-8",
+    )
+    (proj / "fp-lib-table").write_text(
+        '(fp_lib_table (version 7)\n  (lib (name "SharedVendor")(type "KiCad")(uri "${KIPRJMOD}/KES_Libraries/Footprints/SharedVendor.pretty")(options "")(descr ""))\n)\n',
+        encoding="utf-8",
+    )
+    (proj / "SiblingProj.kicad_pro").write_text('{"meta": {"filename": "SiblingProj.kicad_pro", "version": 3}}', encoding="utf-8")
+    (proj / "SiblingProj.kicad_sch").write_text(
+        '(kicad_sch (version 20231120) (generator "eeschema") (uuid "7a3c1f2e-0d1b-4a55-9c3e-2f6b8d9e1a01") (lib_symbols)\n'
+        '  (symbol (lib_id "SharedLib:USED_PART") (at 10 10 0) (unit 1) (in_bom yes) (on_board yes) (uuid "11111111-1111-4111-8111-111111111111")\n'
+        '    (property "Reference" "U1" (at 0 0 0)) (property "Value" "USED_PART" (at 0 0 0)) (property "Footprint" "SharedVendor:USED_FP" (at 0 0 0))\n'
+        '  )\n)\n',
+        encoding="utf-8",
+    )
+    (proj / "SiblingProj.kicad_pcb").write_text(
+        '(kicad_pcb (version 20240108) (generator "pcbnew") (layers (0 "F.Cu" signal) (44 "Edge.Cuts" user)) (net 0 ""))\n',
+        encoding="utf-8",
+    )
+
+    sess = analyze_project_dependencies(proj / "SiblingProj.kicad_pro", enable_global_kicad=False)
+    try:
+        out = execute_export(
+            sess,
+            ExportConfig(mode=ExportMode.COMPLETE_PORTABLE, destination_dir=tmp_path / "Out", create_zip=False),
+        )
+        assert out.status in (PortabilityStatus.PORTABLE, PortabilityStatus.PORTABLE_WITH_WARNINGS)
+        assert (out.export_dir / "Libraries" / "3D_Models" / "unused_sibling.step").is_file()
+        rewritten = (
+            out.export_dir / "Libraries" / "Footprints" / "SharedVendor.pretty" / "UNUSED_SIBLING_FP.kicad_mod"
+        ).read_text(encoding="utf-8")
+        assert "${KIPRJMOD}/Libraries/3D_Models/unused_sibling.step" in rewritten
+    finally:
+        sess.cleanup()

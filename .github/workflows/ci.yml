@@ -1,0 +1,25 @@
+name: KES CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  pytest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run headless non-KiCad unit & UI tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -m "not kicad" -v

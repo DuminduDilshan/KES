@@ -152,3 +152,40 @@ def test_partial_imports_and_broken_model_handling(tmp_path: Path):
     m_out, _, _ = prepare_models([mdl], tmp_path / "m_prep", cfg_3d.model_base_name, ImportScope.PROJECT)
     r_3d = validate_zip_import(arch_rep, sel_3d, None, None, m_out, cfg_3d, target)
     assert r_3d.can_import is True and r_3d.model_valid is True
+
+
+def test_remap_symbol_pins_resolves_diode_mismatch(tmp_path: Path):
+    from integrations.kicad_library_parser import parse_footprint_file, parse_symbol_library
+    from modules.lcsc_importer.validation_engine import compare_pins_and_pads
+    from modules.universal_zip_importer.symbol_manager import remap_symbol_pins
+
+    sym_p = tmp_path / "Diode.kicad_sym"
+    sym_p.write_text(
+        '(kicad_symbol_lib (version 20231120)\n'
+        '  (symbol "D_Test" (in_bom yes)\n'
+        '    (property "Reference" "D" (at 0 0 0))\n'
+        '    (property "Value" "1N4148" (at 0 0 0))\n'
+        '    (symbol "D_Test_1_1"\n'
+        '      (pin passive line (at -2.54 0 0) (length 2.54) (name "A" (effects (font (size 1 1)))) (number "A" (effects (font (size 1 1)))))\n'
+        '      (pin passive line (at 2.54 0 180) (length 2.54) (name "K" (effects (font (size 1 1)))) (number "K" (effects (font (size 1 1)))))\n'
+        '    )\n'
+        '  )\n'
+        ')\n',
+        encoding="utf-8",
+    )
+    fp_p = tmp_path / "SOD-123.kicad_mod"
+    fp_p.write_text(
+        '(footprint "SOD-123" (layer "F.Cu")\n'
+        '  (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu"))\n'
+        '  (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu"))\n'
+        ')\n',
+        encoding="utf-8",
+    )
+    sym_before = parse_symbol_library(sym_p)[0]
+    fp = parse_footprint_file(fp_p)
+    cmp_before = compare_pins_and_pads(sym_before, fp)
+    assert set(cmp_before.missing_pads_for_pins) == {"A", "K"}
+
+    sym_after = remap_symbol_pins(sym_p, "D_Test", {"A": "1", "K": "2"})
+    cmp_after = compare_pins_and_pads(sym_after, fp)
+    assert cmp_after.missing_pads_for_pins == []

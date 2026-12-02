@@ -8,10 +8,12 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt, QUrl
+from PySide6.QtCore import QPointF, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -19,6 +21,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from integrations.sexpr import find_children, head, parse_sexpr, serialize_sexpr
 
 _WRL_POINT_BLOCK_RE = re.compile(r"point\s*\[([^\]]+)\]", re.DOTALL | re.IGNORECASE)
 _WRL_INDEX_BLOCK_RE = re.compile(r"coordIndex\s*\[([^\]]+)\]", re.DOTALL | re.IGNORECASE)
@@ -257,9 +261,14 @@ class _WireframeCanvas(QWidget):
         self._yaw = 0.65
         self._pitch = 0.45
         self._zoom = 1.0
+        self._extra_yaw = 0.0
         self._wireframe = False
         self._drag_pos = None
         self.setMinimumHeight(210)
+
+    def set_extra_yaw_deg(self, deg: float) -> None:
+        self._extra_yaw = math.radians(deg)
+        self.update()
 
     def set_info(self, info: Parsed3DModelInfo | None) -> None:
         self._info = info
@@ -340,7 +349,8 @@ class _WireframeCanvas(QWidget):
         span = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs), 1e-6)
         scale = min(rect.width(), rect.height()) * 0.78 * self._zoom / span
 
-        cyaw, syaw = math.cos(self._yaw), math.sin(self._yaw)
+        total_yaw = self._yaw + self._extra_yaw
+        cyaw, syaw = math.cos(total_yaw), math.sin(total_yaw)
         cp, sp = math.cos(self._pitch), math.sin(self._pitch)
         ox, oy = rect.center().x(), rect.center().y()
 
@@ -405,8 +415,47 @@ class _WireframeCanvas(QWidget):
             painter.drawLine(int(pa[0]), int(pa[1]), int(pb[0]), int(pb[1]))
 
 
+def _fmt_xyz_num(val: float) -> str:
+    return "0" if abs(val) < 1e-6 else f"{val:.4f}".rstrip("0").rstrip(".")
+
+
+def apply_model_transform_to_footprint(
+    fp_path: Path,
+    offset_xyz: tuple[float, float, float],
+    rotate_xyz: tuple[float, float, float],
+) -> None:
+    """Update `(offset (xyz ...))` and `(rotate (xyz ...))` inside every `(model ...)` node."""
+    if not fp_path.is_file():
+        return
+    tree = parse_sexpr(fp_path.read_text(encoding="utf-8"))
+    if head(tree) not in ("footprint", "module"):
+        return
+    off_node = ["offset", ["xyz", *(_fmt_xyz_num(v) for v in offset_xyz)]]
+    rot_node = ["rotate", ["xyz", *(_fmt_xyz_num(v) for v in rotate_xyz)]]
+    changed = False
+    for m_node in find_children(tree, "model"):
+        replaced_off = False
+        replaced_rot = False
+        for i, ch in enumerate(m_node):
+            if isinstance(ch, list) and head(ch) == "offset":
+                m_node[i] = list(off_node)
+                replaced_off = True
+            elif isinstance(ch, list) and head(ch) == "rotate":
+                m_node[i] = list(rot_node)
+                replaced_rot = True
+        if not replaced_off:
+            m_node.append(list(off_node))
+        if not replaced_rot:
+            m_node.append(list(rot_node))
+        changed = True
+    if changed:
+        fp_path.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
+
+
 class Model3DPreviewWidget(QWidget):
-    """Displays validated 3D STEP/WRL shaded + wireframe preview, dimensions & actions."""
+    """Displays validated 3D STEP/WRL shaded + wireframe preview, dimensions, transforms & actions."""
+
+    transform_changed = Signal(tuple, tuple)
 
     def __init__(self):
         super().__init__()
@@ -417,6 +466,38 @@ class Model3DPreviewWidget(QWidget):
 
         self.canvas = _WireframeCanvas()
         lay.addWidget(self.canvas, 1)
+
+        # Compact inline 3D orientation / offset adjusters
+        tfm = QHBoxLayout()
+        tfm.setSpacing(6)
+        tfm.addWidget(QLabel("Z-Rot:"))
+        self.rot_z_combo = QComboBox()
+        for deg in (0, 90, 180, 270):
+            self.rot_z_combo.addItem(f"{deg}°", float(deg))
+        self.rot_z_combo.currentIndexChanged.connect(lambda _i: self._on_transform_edited())
+        tfm.addWidget(self.rot_z_combo)
+
+        def _spin(tip: str) -> QDoubleSpinBox:
+            sp = QDoubleSpinBox()
+            sp.setRange(-100.0, 100.0)
+            sp.setDecimals(2)
+            sp.setSingleStep(0.25)
+            sp.setToolTip(tip)
+            sp.valueChanged.connect(lambda _v: self._on_transform_edited())
+            return sp
+
+        tfm.addWidget(QLabel("Offset (mm):"))
+        self.offset_x_spin = _spin("X offset (mm)")
+        self.offset_y_spin = _spin("Y offset (mm)")
+        self.offset_z_spin = _spin("Z offset (mm)")
+        tfm.addWidget(self.offset_x_spin)
+        tfm.addWidget(self.offset_y_spin)
+        tfm.addWidget(self.offset_z_spin)
+        self.reset_tfm_btn = QPushButton("Reset Tfm")
+        self.reset_tfm_btn.clicked.connect(self.reset_transform)
+        tfm.addWidget(self.reset_tfm_btn)
+        tfm.addStretch()
+        lay.addLayout(tfm)
 
         bottom = QHBoxLayout()
         self.meta_lbl = QLabel("No 3D model")
@@ -438,6 +519,35 @@ class Model3DPreviewWidget(QWidget):
         bottom.addWidget(self.reset_view_btn)
         bottom.addWidget(self.open_btn)
         lay.addLayout(bottom)
+
+    def current_transform(self) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+        off = (
+            float(self.offset_x_spin.value()),
+            float(self.offset_y_spin.value()),
+            float(self.offset_z_spin.value()),
+        )
+        rz = float(self.rot_z_combo.currentData() or 0.0)
+        return off, (0.0, 0.0, rz)
+
+    def reset_transform(self) -> None:
+        self.rot_z_combo.blockSignals(True)
+        self.offset_x_spin.blockSignals(True)
+        self.offset_y_spin.blockSignals(True)
+        self.offset_z_spin.blockSignals(True)
+        self.rot_z_combo.setCurrentIndex(0)
+        self.offset_x_spin.setValue(0.0)
+        self.offset_y_spin.setValue(0.0)
+        self.offset_z_spin.setValue(0.0)
+        self.rot_z_combo.blockSignals(False)
+        self.offset_x_spin.blockSignals(False)
+        self.offset_y_spin.blockSignals(False)
+        self.offset_z_spin.blockSignals(False)
+        self._on_transform_edited()
+
+    def _on_transform_edited(self) -> None:
+        off, rot = self.current_transform()
+        self.canvas.set_extra_yaw_deg(rot[2])
+        self.transform_changed.emit(off, rot)
 
     def set_models(self, model_paths: list[Path]) -> Parsed3DModelInfo:
         valid_paths = [p for p in model_paths if p.is_file()]

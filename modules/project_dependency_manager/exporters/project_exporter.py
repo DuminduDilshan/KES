@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 from core.exceptions import KESError
+from integrations.kicad_library_parser import parse_footprint_file
 from modules.project_dependency_manager.analyzers.pcb_analyzer import PCBAnalysis
 from modules.project_dependency_manager.analyzers.schematic_analyzer import SchematicAnalysis
 from modules.project_dependency_manager.collectors.documentation_collector import collect_documentation
@@ -173,6 +174,56 @@ def build_export_preview(bundle: AnalysisBundle, config: ExportConfig) -> Export
     )
 
 
+from modules.project_dependency_manager.resolvers.path_resolver import (
+    PathResolutionContext,
+    build_path_context,
+    sha256_of,
+)
+
+def _collect_sibling_footprint_models(
+    staging_root: Path,
+    fp_dirs: dict[str, Path],
+    model_rewrites: dict[str, str],
+    pctx: PathResolutionContext,
+) -> None:
+    """Bundle & map 3D models referenced by unused sibling `.kicad_mod` files kept in full `.pretty` dirs."""
+    models_dir = staging_root / "Libraries" / "3D_Models"
+    existing_hashes: dict[Path, str] = {}
+    if models_dir.is_dir():
+        for existing in models_dir.iterdir():
+            if existing.is_file():
+                existing_hashes[existing] = sha256_of(existing)
+
+    for pretty_dir in fp_dirs.values():
+        if not pretty_dir.is_dir():
+            continue
+        for mod in sorted(pretty_dir.glob("*.kicad_mod")):
+            try:
+                parsed = parse_footprint_file(mod)
+            except Exception:  # noqa: BLE001
+                continue
+            for raw_ref in parsed.models:
+                if raw_ref in model_rewrites:
+                    continue
+                resolved, unresolved, _used_legacy = pctx.expand(raw_ref)
+                if unresolved or resolved is None or not resolved.is_file() or resolved.stat().st_size == 0:
+                    continue
+                src_hash = sha256_of(resolved)
+                models_dir.mkdir(parents=True, exist_ok=True)
+                cand = models_dir / resolved.name
+                idx = 2
+                while cand in existing_hashes and existing_hashes[cand] != src_hash:
+                    cand = models_dir / f"{resolved.stem}_{idx}{resolved.suffix}"
+                    idx += 1
+                if not cand.is_file():
+                    shutil.copy2(resolved, cand)
+                if sha256_of(cand) != src_hash:
+                    continue
+                existing_hashes[cand] = src_hash
+                rel = cand.relative_to(staging_root).as_posix()
+                model_rewrites[raw_ref] = f"${{KIPRJMOD}}/{rel}"
+
+
 def _synthesize_minimal_kicad_pro(export_root: Path, project_name: str) -> Path:
     pro_path = export_root / f"{project_name}.kicad_pro"
     data = {
@@ -196,6 +247,7 @@ def stage_project_export(
     pcb: PCBAnalysis,
     config: ExportConfig,
     staging_root: Path,
+    path_context: PathResolutionContext | None = None,
 ) -> list[PlannedPathRewrite]:
     """Populate ``staging_root`` for Modes 1, 2 or 3. Never touches ``bundle.discovered.root_dir``."""
     disc = bundle.discovered
@@ -262,6 +314,9 @@ def stage_project_export(
         bundle.dependencies,
         bundle_standard_libs=config.bundle_standard_kicad_libs,
     )
+    if config.keep_full_custom_libraries and fp_dirs:
+        pctx = path_context or build_path_context(disc.root_dir, include_os_env=True)
+        _collect_sibling_footprint_models(staging_root, fp_dirs, model_rewrites, pctx)
     doc_rewrites = collect_documentation(staging_root, bundle.dependencies)
 
     # 3. Rewrite verified paths, remove unused 3D refs & generate `${KIPRJMOD}` library tables

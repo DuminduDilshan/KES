@@ -56,10 +56,13 @@ class ManufacturingPage(QWidget):
         self.step_chk.setChecked(True)
         self.arch_chk = QCheckBox("Include full KiCad project archive ZIP")
         self.arch_chk.setChecked(True)
+        self.jlcpcb_chk = QCheckBox("Include turnkey JLCPCB/PCBWay BOM + CPL CSVs")
+        self.jlcpcb_chk.setChecked(True)
         self.waiver_edit = QLineEdit()
         self.waiver_edit.setPlaceholderText("Leave blank to block on any ERC/DRC error (recommended)")
         form.addRow("", self.step_chk)
         form.addRow("", self.arch_chk)
+        form.addRow("", self.jlcpcb_chk)
         form.addRow("Explicit engineering waiver:", self.waiver_edit)
         slay.addLayout(form)
 
@@ -92,6 +95,7 @@ class ManufacturingPage(QWidget):
         settings = ManufacturingSettings(
             include_step=self.step_chk.isChecked(),
             include_project_archive=self.arch_chk.isChecked(),
+            include_jlcpcb_assembly=self.jlcpcb_chk.isChecked(),
             override_violations_reason=self.waiver_edit.text().strip(),
         )
         out_dir = Path(dest) / f"{self.ctx.current_project.name}_fab"

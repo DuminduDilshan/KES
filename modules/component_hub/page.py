@@ -39,6 +39,7 @@ from application.ui_components import (
 )
 from application.ui_helpers import make_card, make_page_header
 from core import paths
+from core.services.component_service import ComponentService
 from integrations.kicad_cli import KiCadCLI
 from modules.component_manager.import_dialog import LibraryImportDialog
 from modules.component_manager.page import SvgPreviewWidget
@@ -55,7 +56,10 @@ from modules.lcsc_importer.models import (
 )
 from modules.lcsc_importer.naming_manager import build_naming_from_preset
 from modules.lcsc_importer.preview_renderer import render_asset_previews
-from modules.lcsc_importer.ui.model_3d_preview import Model3DPreviewWidget
+from modules.lcsc_importer.ui.model_3d_preview import (
+    Model3DPreviewWidget,
+    apply_model_transform_to_footprint,
+)
 from modules.universal_zip_importer.import_worker import ZipAnalyzeWorker, ZipConvertWorker, ZipInstallWorker
 from modules.universal_zip_importer.models import (
     CollisionAction as ZipCollisionAction,
@@ -68,6 +72,7 @@ from modules.universal_zip_importer.models import (
     ZipValidationReport,
 )
 from modules.universal_zip_importer.naming_manager import build_default_naming
+from modules.universal_zip_importer.symbol_manager import remap_symbol_pins
 from modules.universal_zip_importer.ui.file_analysis_view import FileAnalysisView
 from modules.universal_zip_importer.zip_importer_controller import (
     PreparedZipStaging,
@@ -322,6 +327,10 @@ class AddComponentHubPage(QWidget):
         compat_row.addWidget(self.convert_btn)
         ts_lay.addLayout(compat_row)
 
+        self.dup_banner = StatusBadge("", "warning")
+        self.dup_banner.setVisible(False)
+        ts_lay.addWidget(self.dup_banner)
+
         pgrid = QGridLayout()
         pgrid.setSpacing(10)
         pgrid.addWidget(QLabel("Schematic Symbol"), 0, 0)
@@ -454,6 +463,20 @@ class AddComponentHubPage(QWidget):
         btns.addWidget(self.install_btn)
         vlay.addLayout(btns)
         lay.addWidget(vcard)
+
+        # Pin <-> Pad Remapper card (shown only when symbol pins mismatch footprint pads)
+        self.remap_card, rlay = make_card("Pin ↔ Pad Remapper (Resolve Mismatched Pin Numbers)")
+        self.remap_table = QTableWidget(0, 2)
+        self.remap_table.setHorizontalHeaderLabels(["Symbol Pin", "Map to Footprint Pad"])
+        self.remap_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.remap_table.setMaximumHeight(160)
+        rlay.addWidget(self.remap_table)
+        self.apply_remap_btn = QPushButton("Apply Pin Mapping & Re-validate")
+        self.apply_remap_btn.setObjectName("Primary")
+        self.apply_remap_btn.clicked.connect(self._apply_pin_remap)
+        rlay.addWidget(self.apply_remap_btn)
+        self.remap_card.setVisible(False)
+        lay.addWidget(self.remap_card)
 
         # Post-install outcome card
         self.post_install_card = EmptyStateCard(
@@ -630,6 +653,7 @@ class AddComponentHubPage(QWidget):
             self._updating_ui = False
 
         self.tabs.setCurrentIndex(0)
+        self._refresh_duplicate_guard()
         self._go_step(1)
 
     def start_zip_analysis(self, zip_path: str | Path | None = None) -> None:
@@ -711,6 +735,7 @@ class AddComponentHubPage(QWidget):
         self._populate_zip_naming_and_preview()
         self.to_step3_btn.setEnabled(cls != CompatibilityClass.UNSUPPORTED)
         self.tabs.setCurrentIndex(0)
+        self._refresh_duplicate_guard()
         self._go_step(1)
 
     def _current_zip_selection(self) -> ComponentSelection:
@@ -786,6 +811,23 @@ class AddComponentHubPage(QWidget):
         self._zip_validation = None
         self._populate_zip_naming_and_preview()
 
+    def _refresh_duplicate_guard(self) -> None:
+        lcsc_id = self._lcsc_assets.lcsc_id if (self._mode == "lcsc" and self._lcsc_assets) else ""
+        matches = ComponentService(self.ctx.db).find_potential_duplicates(
+            mpn=self.mpn_edit.text().strip(),
+            lcsc_id=lcsc_id,
+            symbol_name=self.sym_name_edit.text().strip(),
+        )
+        if matches:
+            top = matches[0]
+            self.dup_banner.set_status(
+                f"Duplicate Notice: Already in library as {top.symbol_library}:{top.symbol_name} (MPN: {top.part_number})",
+                "warning",
+            )
+            self.dup_banner.setVisible(True)
+        else:
+            self.dup_banner.setVisible(False)
+
     def _on_field_changed(self) -> None:
         if self._updating_ui:
             return
@@ -793,6 +835,7 @@ class AddComponentHubPage(QWidget):
         self._zip_validation = None
         self._lcsc_prepared = None
         self._lcsc_validation = None
+        self._refresh_duplicate_guard()
 
     def _apply_template(self) -> None:
         if self._mode == "zip":
@@ -835,6 +878,9 @@ class AddComponentHubPage(QWidget):
             rep, prep = self.zip_ctrl.prepare_and_validate(
                 self._zip_session, sel, cfg, target, strip_broken_models=not sel.models_3d
             )
+            off, rot = self.mdl_preview.current_transform()
+            if prep.prepared_fp is not None and any(abs(v) > 1e-6 for v in (*off, *rot)):
+                apply_model_transform_to_footprint(prep.prepared_fp, off, rot)
             self._zip_validation = rep
             self._zip_prepared = prep
             self._zip_cfg_cache = (sel, cfg, target)
@@ -850,6 +896,16 @@ class AddComponentHubPage(QWidget):
             )
             self.valid_details_lbl.setText("\n".join(lines) or "No output paths computed.")
             self.install_btn.setEnabled(rep.can_import)
+            if (
+                rep.pin_pad is not None
+                and rep.pin_pad.missing_pads_for_pins
+                and rep.pin_pad.footprint_pads
+                and sel.symbol is not None
+            ):
+                self._populate_remap_table(rep.pin_pad.missing_pads_for_pins, rep.pin_pad.footprint_pads)
+                self.remap_card.setVisible(True)
+            else:
+                self.remap_card.setVisible(False)
             self.stepper.set_step_state(2, "active" if rep.can_import else "error")
             self.stack.setCurrentIndex(2)
             self.stepper.set_current_step(2)
@@ -882,6 +938,9 @@ class AddComponentHubPage(QWidget):
                 collision_action=coll,
             )
             rep, prep = self.lcsc_ctrl.prepare_and_validate(self._lcsc_assets, cfg, target)
+            off, rot = self.mdl_preview.current_transform()
+            if prep.prepared_fp is not None and any(abs(v) > 1e-6 for v in (*off, *rot)):
+                apply_model_transform_to_footprint(prep.prepared_fp, off, rot)
             self._lcsc_validation = rep
             self._lcsc_prepared = prep
             self._lcsc_cfg_cache = (cfg, target)
@@ -902,6 +961,39 @@ class AddComponentHubPage(QWidget):
             self.install_btn.setEnabled(rep.can_import)
             self.stack.setCurrentIndex(2)
             self.stepper.set_current_step(2)
+
+    def _populate_remap_table(self, missing_pins: list[str], fp_pads: list[str]) -> None:
+        self.remap_table.setRowCount(len(missing_pins))
+        for r, pin_num in enumerate(missing_pins):
+            it = QTableWidgetItem(pin_num)
+            it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.remap_table.setItem(r, 0, it)
+            cb = QComboBox()
+            for pad in fp_pads:
+                cb.addItem(pad)
+            if r < len(fp_pads):
+                cb.setCurrentIndex(r)
+            self.remap_table.setCellWidget(r, 1, cb)
+
+    def _apply_pin_remap(self) -> None:
+        if self._mode != "zip" or self._zip_session is None:
+            return
+        sel = self._current_zip_selection()
+        if sel.symbol is None:
+            return
+        pin_map: dict[str, str] = {}
+        for r in range(self.remap_table.rowCount()):
+            p_item = self.remap_table.item(r, 0)
+            cb = self.remap_table.cellWidget(r, 1)
+            if p_item is not None and isinstance(cb, QComboBox):
+                pin_map[p_item.text()] = cb.currentText().strip()
+        if not pin_map:
+            return
+        updated = remap_symbol_pins(sel.symbol.library_path, sel.symbol.name, pin_map)
+        si = self.sym_combo.currentData()
+        if isinstance(si, int) and 0 <= si < len(self._zip_session.catalog.symbols):
+            self._zip_session.catalog.symbols[si] = updated
+        self.validate_and_continue()
 
     def start_install(self) -> None:
         if self._mode == "zip" and self._zip_session is not None:

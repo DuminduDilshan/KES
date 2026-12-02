@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import re
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -10,7 +12,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from core.exceptions import KESError
-from core.services.bom_service import BOMService
+from core.services.bom_service import BOMReport, BOMService
 from core.services.mechanical_service import MechanicalService
 from core.services.pcb_service import PCBService
 from core.services.schematic_service import SchematicService
@@ -22,10 +24,83 @@ from integrations.kicad_project import KiCadProject, backup_project
 from integrations.kicad_schematic import ERCSummary
 
 
+ROTATION_OFFSET_RULES: list[tuple[str, float]] = [
+    ("sot-23", 180.0),
+    ("sot23", 180.0),
+    ("qfn", 270.0),
+    ("soic", 90.0),
+    ("tssop", 270.0),
+]
+_LCSC_PART_RE = re.compile(r"\b(C\d{4,})\b", re.IGNORECASE)
+
+
+def _jlcpcb_rotation_offset(package_name: str) -> float:
+    low = (package_name or "").lower()
+    for token, offset in ROTATION_OFFSET_RULES:
+        if token in low:
+            return offset
+    return 0.0
+
+
+def export_turnkey_assembly_files(
+    bom_report: BOMReport,
+    pos_csv_path: Path,
+    out_dir: Path,
+    vendor: str = "jlcpcb",
+) -> tuple[Path, Path]:
+    """Generate turnkey SMT assembly BOM & CPL CSVs (e.g. JLCPCB / PCBWay format)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tag = vendor.strip().upper() or "JLCPCB"
+    bom_path = out_dir / f"BOM_{tag}.csv"
+    cpl_path = out_dir / f"CPL_{tag}.csv"
+
+    with bom_path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
+        for line in bom_report.lines:
+            lcsc = ""
+            for cand in (line.supplier_part_number, line.part_number):
+                m = _LCSC_PART_RE.search(cand or "")
+                if m:
+                    lcsc = m.group(1).upper()
+                    break
+            w.writerow([line.value, line.refs_str, line.footprint, lcsc])
+
+    rows_cpl: list[list[str]] = []
+    if pos_csv_path.is_file():
+        with pos_csv_path.open("r", newline="", encoding="utf-8") as fh:
+            reader = csv.DictReader(fh)
+            for row in reader:
+                ref = (row.get("Ref") or "").strip()
+                if not ref:
+                    continue
+                pkg = (row.get("Package") or "").strip()
+                x = (row.get("PosX") or "0").strip()
+                y = (row.get("PosY") or "0").strip()
+                side_raw = (row.get("Side") or "top").strip().lower()
+                layer = "Bottom" if side_raw.startswith("bot") else "Top"
+                try:
+                    rot_val = (float(row.get("Rot") or "0") + _jlcpcb_rotation_offset(pkg)) % 360.0
+                    rot_str = str(int(rot_val) if rot_val.is_integer() else round(rot_val, 2))
+                except ValueError:
+                    rot_str = (row.get("Rot") or "0").strip()
+                x_str = x if x.endswith("mm") else f"{x}mm"
+                y_str = y if y.endswith("mm") else f"{y}mm"
+                rows_cpl.append([ref, x_str, y_str, layer, rot_str])
+
+    with cpl_path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
+        w.writerows(rows_cpl)
+
+    return bom_path, cpl_path
+
+
 @dataclass
 class ManufacturingSettings:
     include_step: bool = True
     include_project_archive: bool = True
+    include_jlcpcb_assembly: bool = True
     extra_layers: tuple[str, ...] = ("F.SilkS", "B.SilkS", "F.Mask", "B.Mask", "F.Paste", "B.Paste", "Edge.Cuts")
     override_violations_reason: str = ""  # empty -> block on ERC/DRC errors
 
@@ -140,6 +215,10 @@ class ManufacturingService:
         bom_report = self.bom_svc.generate_bom(project)
         bom_csv = self.bom_svc.export_csv(bom_report, bom_dir / f"{project.name}_BOM.csv")
         bom_xlsx = self.bom_svc.export_xlsx(bom_report, bom_dir / f"{project.name}_BOM.xlsx")
+        turnkey_files: list[Path] = []
+        if settings.include_jlcpcb_assembly:
+            t_bom, t_cpl = export_turnkey_assembly_files(bom_report, pos_csv, bom_dir, vendor="jlcpcb")
+            turnkey_files.extend([t_bom, t_cpl])
 
         # 5. STEP mechanical model
         step_file: Path | None = None

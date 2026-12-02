@@ -7,7 +7,16 @@ from pathlib import Path
 
 from core.exceptions import KESError
 from integrations.kicad_library_parser import ParsedSymbol, parse_symbol_library
-from integrations.sexpr import Quoted, head, parse_sexpr, scalar_attr, serialize_sexpr, text_of
+from integrations.sexpr import (
+    Quoted,
+    find_child,
+    find_children,
+    head,
+    parse_sexpr,
+    scalar_attr,
+    serialize_sexpr,
+    text_of,
+)
 from modules.lcsc_importer.symbol_editor import _rename_subsymbols, _upsert_symbol_property
 from modules.universal_zip_importer.models import ComponentSelection, ZipNamingConfig
 
@@ -83,3 +92,40 @@ def prepare_symbol(
     if matched is None:
         raise KESError(f"Failed verifying renamed symbol '{config.symbol_name}'")
     return matched
+
+
+def remap_symbol_pins(sym_file: Path, symbol_name: str, pin_map: dict[str, str]) -> ParsedSymbol:
+    """Remap `(pin ... (number "OLD"))` entries on ``symbol_name`` cleanly via S-expressions."""
+    if not sym_file.is_file():
+        raise KESError(f"Symbol library not found: {sym_file}")
+    tree = parse_sexpr(sym_file.read_text(encoding="utf-8"))
+    if head(tree) != "kicad_symbol_lib":
+        raise KESError(f"Invalid KiCad symbol library: {sym_file.name}")
+
+    target_node: list | None = None
+    for ch in tree[1:]:
+        if isinstance(ch, list) and head(ch) == "symbol" and len(ch) >= 2 and not isinstance(ch[1], list):
+            if text_of(ch[1]) == symbol_name:
+                target_node = ch
+                break
+    if target_node is None:
+        raise KESError(f"Symbol '{symbol_name}' not found in {sym_file.name}")
+
+    sub_targets = [target_node, *find_children(target_node, "symbol")]
+    for sub in sub_targets:
+        for pin in find_children(sub, "pin"):
+            num_node = find_child(pin, "number")
+            if num_node and len(num_node) >= 2 and not isinstance(num_node[1], list):
+                old_num = text_of(num_node[1])
+                if old_num in pin_map and pin_map[old_num].strip():
+                    new_num = pin_map[old_num].strip()
+                    num_node[1] = Quoted(new_num) if isinstance(num_node[1], Quoted) else new_num
+
+    tmp = sym_file.with_suffix(".kicad_sym.tmp")
+    tmp.write_text(serialize_sexpr(tree) + "\n", encoding="utf-8")
+    parsed = [s for s in parse_symbol_library(tmp) if s.name == symbol_name]
+    if not parsed:
+        tmp.unlink(missing_ok=True)
+        raise KESError(f"Pin remap verification failed for '{symbol_name}'")
+    tmp.replace(sym_file)
+    return parsed[0]
