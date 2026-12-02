@@ -15,7 +15,7 @@ def test_navigation_all_pages(qtbot):
     win = KESMainWindow(ctx)
     qtbot.addWidget(win)
 
-    assert len(win.module_names) == 16
+    assert len(win.module_names) == 17
     for name in win.module_names:
         win.open_module(name)
         assert win.pages.currentWidget() is win._pages_by_name[name]

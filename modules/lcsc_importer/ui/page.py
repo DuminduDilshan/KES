@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from application.application_context import ApplicationContext
+from application.ui_components import AdvancedDrawer
 from application.ui_helpers import make_card, make_page_header
 from core import paths
 from core.exceptions import KESError
@@ -184,21 +185,62 @@ class LCSCImporterPage(QWidget):
         play.addLayout(mrow)
         wlay.addWidget(pcard)
 
-        # Destination & Naming card
-        ncard, nlay = make_card("Step 3 — Destination, Naming Presets & Editable Properties")
+        # Destination & Naming card (Guided essentials upfront + AdvancedDrawer)
+        ncard, nlay = make_card("Step 3 — Destination & Naming")
         dest_row = QHBoxLayout()
         self.scope_proj_radio = QRadioButton("Project-local (KES_Libraries)")
         self.scope_global_radio = QRadioButton("Global KES Library")
         self.scope_proj_radio.toggled.connect(self._invalidate_validation)
         self.scope_global_radio.toggled.connect(self._invalidate_validation)
+        dest_row.addWidget(self.scope_proj_radio)
+        dest_row.addWidget(self.scope_global_radio)
+        dest_row.addStretch()
+        nlay.addLayout(dest_row)
+
+        nform = QFormLayout()
+        self.field_widgets: dict[str, QLineEdit] = {}
+        self.orig_hints: dict[str, QLabel] = {}
+        self.field_errors: dict[str, QLabel] = {}
+
+        def _add_field(key: str, label: str, editable: bool = True, form: QFormLayout = nform) -> QLineEdit:
+            row = QHBoxLayout()
+            edit = QLineEdit()
+            edit.setReadOnly(not editable)
+            if editable:
+                edit.textEdited.connect(self._on_user_field_edited)
+            hint = QLabel("")
+            hint.setStyleSheet("background: transparent; opacity: 0.75; font-size: 11px;")
+            err = QLabel("")
+            err.setStyleSheet("background: transparent; color: #f87171; font-size: 11px;")
+            row.addWidget(edit, 2)
+            row.addWidget(hint, 1)
+            row.addWidget(err, 1)
+            form.addRow(label, row)
+            self.field_widgets[key] = edit
+            self.orig_hints[key] = hint
+            self.field_errors[key] = err
+            return edit
+
+        # Essential naming fields always visible
+        self.sym_name_edit = _add_field("symbol_name", "Symbol name:")
+        self.fp_name_edit = _add_field("footprint_name", "Footprint name:")
+        self.model_name_edit = _add_field("model_base_name", "3D model base name:")
+        nlay.addLayout(nform)
+
+        # Collapsible Advanced Drawer (presets, library nicknames, secondary metadata, paths)
+        self.advanced_drawer = AdvancedDrawer(
+            "Advanced Options (Naming Presets, Libraries, Metadata & Paths)",
+            expanded=self.ctx.settings.show_advanced_by_default,
+        )
+        adv_lay = self.advanced_drawer.content_layout()
+
+        adv_opts = QHBoxLayout()
         self.reg_tables_chk = QCheckBox("Register in KiCad sym-lib-table & fp-lib-table")
         self.reg_tables_chk.setChecked(True)
         self.reg_tables_chk.toggled.connect(self._invalidate_validation)
-        dest_row.addWidget(self.scope_proj_radio)
-        dest_row.addWidget(self.scope_global_radio)
-        dest_row.addWidget(self.reg_tables_chk)
-        dest_row.addStretch()
-        nlay.addLayout(dest_row)
+        adv_opts.addWidget(self.reg_tables_chk)
+        adv_opts.addStretch()
+        adv_lay.addLayout(adv_opts)
 
         preset_row = QHBoxLayout()
         preset_row.addWidget(QLabel("Naming preset:"))
@@ -211,53 +253,28 @@ class LCSCImporterPage(QWidget):
         preset_row.addWidget(self.preset_combo)
         preset_row.addWidget(self.reset_names_btn)
         preset_row.addStretch()
-        nlay.addLayout(preset_row)
+        adv_lay.addLayout(preset_row)
 
-        nform = QFormLayout()
-        self.field_widgets: dict[str, QLineEdit] = {}
-        self.orig_hints: dict[str, QLabel] = {}
-        self.field_errors: dict[str, QLabel] = {}
-
-        def _add_field(key: str, label: str, editable: bool = True) -> QLineEdit:
-            row = QHBoxLayout()
-            edit = QLineEdit()
-            edit.setReadOnly(not editable)
-            if editable:
-                edit.textEdited.connect(self._on_user_field_edited)
-            hint = QLabel("")
-            hint.setStyleSheet("background: transparent; color: #9aa0a6; font-size: 11px;")
-            err = QLabel("")
-            err.setStyleSheet("background: transparent; color: #ff6b6b; font-size: 11px;")
-            row.addWidget(edit, 2)
-            row.addWidget(hint, 1)
-            row.addWidget(err, 1)
-            nform.addRow(label, row)
-            self.field_widgets[key] = edit
-            self.orig_hints[key] = hint
-            self.field_errors[key] = err
-            return edit
-
-        self.lcsc_readonly = _add_field("lcsc_id", "LCSC ID (immutable):", editable=False)
-        self.lib_nick_edit = _add_field("library_nickname", "Symbol library nickname:")
-        self.fp_lib_nick_edit = _add_field("footprint_library_nickname", "Footprint library nickname:")
-        self.sym_name_edit = _add_field("symbol_name", "Symbol name:")
-        self.fp_name_edit = _add_field("footprint_name", "Footprint name:")
-        self.model_name_edit = _add_field("model_base_name", "3D model base name:")
-        self.ref_prefix_edit = _add_field("reference_prefix", "Reference prefix:")
-        self.val_edit = _add_field("default_value", "Default value:")
-        self.desc_edit = _add_field("description", "Description:")
-        self.mfr_edit = _add_field("manufacturer", "Manufacturer:")
-        self.mpn_edit = _add_field("mpn", "Manufacturer part number:")
-        self.datasheet_edit = _add_field("datasheet_url", "Datasheet URL:")
+        adv_form = QFormLayout()
+        self.lcsc_readonly = _add_field("lcsc_id", "LCSC ID (immutable):", editable=False, form=adv_form)
+        self.lib_nick_edit = _add_field("library_nickname", "Symbol library nickname:", form=adv_form)
+        self.fp_lib_nick_edit = _add_field("footprint_library_nickname", "Footprint library nickname:", form=adv_form)
+        self.ref_prefix_edit = _add_field("reference_prefix", "Reference prefix:", form=adv_form)
+        self.val_edit = _add_field("default_value", "Default value:", form=adv_form)
+        self.desc_edit = _add_field("description", "Description:", form=adv_form)
+        self.mfr_edit = _add_field("manufacturer", "Manufacturer:", form=adv_form)
+        self.mpn_edit = _add_field("mpn", "Manufacturer part number:", form=adv_form)
+        self.datasheet_edit = _add_field("datasheet_url", "Datasheet URL:", form=adv_form)
+        adv_lay.addLayout(adv_form)
 
         self.lib_nick_edit.setText("KES_Components")
         self.fp_lib_nick_edit.setText("KES_Footprints")
-        nlay.addLayout(nform)
 
         self.planned_paths_lbl = QLabel("Output paths will appear here after validation.")
         self.planned_paths_lbl.setWordWrap(True)
-        self.planned_paths_lbl.setStyleSheet("background: transparent; color: #9aa0a6; font-size: 11px;")
-        nlay.addWidget(self.planned_paths_lbl)
+        self.planned_paths_lbl.setStyleSheet("background: transparent; opacity: 0.75; font-size: 11px;")
+        adv_lay.addWidget(self.planned_paths_lbl)
+        nlay.addWidget(self.advanced_drawer)
         wlay.addWidget(ncard)
 
         # Validation & Install card

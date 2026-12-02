@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from application.application_context import ApplicationContext
+from application.ui_components import EmptyStateCard
 from application.ui_helpers import make_card, make_page_header
 from core.exceptions import KESError
 from core.services.manufacturing_service import ManufacturingService, ManufacturingSettings
@@ -38,6 +39,16 @@ class ManufacturingPage(QWidget):
                 "Runs pre-flight ERC & DRC, verifies non-empty Gerbers/drills/BOM/positions/STEP and packages a release archive.",
             )
         )
+
+        self.empty_proj_card = EmptyStateCard(
+            "No KiCad Project Open",
+            "Open a KiCad project from the top Project Bar before running pre-flight ERC/DRC and generating Gerbers.",
+            "Ready",
+        )
+        self.empty_proj_card.action_btn.setVisible(False)
+        self.empty_proj_card.setVisible(self.ctx.current_project is None)
+        self.ctx.project_changed.connect(lambda p: self.empty_proj_card.setVisible(p is None))
+        lay.addWidget(self.empty_proj_card)
 
         scard, slay = make_card("Manufacturing Export Settings")
         form = QFormLayout()

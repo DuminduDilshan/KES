@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from application.application_context import ApplicationContext
+from application.ui_components import EmptyStateCard
 from application.ui_helpers import make_card, make_page_header
 from core.exceptions import KESError
 from core.services.pcb_service import REVIEW_CHECKLIST, PCBService
@@ -44,6 +45,18 @@ class PCBAssistantPage(QWidget):
                 "Inspect board dimensions, footprints, unrouted nets and DRC results without modifying the PCB.",
             )
         )
+
+        self.empty_proj_card = EmptyStateCard(
+            "No KiCad Project Open",
+            "Open a KiCad project to inspect board layers, unrouted nets, or run DRC checks.",
+            "Go to Projects",
+        )
+        self.empty_proj_card.action_clicked.connect(
+            lambda: self.navigate("Projects") if self.navigate else None
+        )
+        self.empty_proj_card.setVisible(self.ctx.current_project is None)
+        self.ctx.project_changed.connect(lambda p: self.empty_proj_card.setVisible(p is None))
+        lay.addWidget(self.empty_proj_card)
 
         bar = QHBoxLayout()
         insp_btn = QPushButton("Refresh Board Inspection")

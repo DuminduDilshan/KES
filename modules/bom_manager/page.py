@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from application.application_context import ApplicationContext
+from application.ui_components import EmptyStateCard
 from application.ui_helpers import make_card, make_page_header
 from core.exceptions import KESError
 from core.services.bom_service import BOMReport, BOMService
@@ -87,6 +88,16 @@ class BOMManagerPage(QWidget):
                 "Extract grouped BOMs, flag missing MPNs/footprints, record source-dated pricing and export CSV/XLSX.",
             )
         )
+
+        self.empty_proj_card = EmptyStateCard(
+            "No KiCad Project Open",
+            "Open a KiCad project from the top bar or Projects page to extract grouped BOMs and supplier pricing.",
+            "Open BOM Tutorial / Wait",
+        )
+        self.empty_proj_card.action_btn.setVisible(False)
+        self.empty_proj_card.setVisible(self.ctx.current_project is None)
+        self.ctx.project_changed.connect(lambda p: self.empty_proj_card.setVisible(p is None))
+        lay.addWidget(self.empty_proj_card)
 
         bar = QHBoxLayout()
         bar.addWidget(QLabel("Boards:"))

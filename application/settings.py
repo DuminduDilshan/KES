@@ -26,6 +26,7 @@ class AppSettings(BaseModel):
     last_open_dir: str | None = None
     easyeda2kicad_path: str | None = None
     kes_global_library_dir: str | None = None
+    show_advanced_by_default: bool = False
 
     def add_recent_project(self, project_file: str | Path) -> None:
         p = str(Path(project_file))

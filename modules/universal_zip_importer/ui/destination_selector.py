@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from application.ui_components import AdvancedDrawer
 from application.ui_helpers import make_card
 from core import paths
 from modules.universal_zip_importer.models import (
@@ -61,6 +62,9 @@ class DestinationSelectorWidget(QWidget):
         scope_row.addStretch()
         lay.addLayout(scope_row)
 
+        self.advanced_drawer = AdvancedDrawer("Advanced Destination & Collision Options", expanded=False)
+        adv_lay = self.advanced_drawer.content_layout()
+
         dirs = QGridLayout()
         dirs.setSpacing(6)
         dirs.addWidget(QLabel("Project Folder:"), 0, 0)
@@ -79,7 +83,7 @@ class DestinationSelectorWidget(QWidget):
         dirs.addWidget(self.global_edit, 1, 1)
         dirs.addWidget(glob_btn, 1, 2)
         dirs.setColumnStretch(1, 1)
-        lay.addLayout(dirs)
+        adv_lay.addLayout(dirs)
 
         opts = QHBoxLayout()
         self.register_tables_chk = QCheckBox("Register in sym-lib-table / fp-lib-table")
@@ -96,7 +100,8 @@ class DestinationSelectorWidget(QWidget):
         self.collision_combo.addItem("Skip Duplicate", CollisionAction.SKIP.value)
         opts.addWidget(self.collision_combo)
         opts.addStretch()
-        lay.addLayout(opts)
+        adv_lay.addLayout(opts)
+        lay.addWidget(self.advanced_drawer)
 
         self.planned_lbl = QLabel("Planned paths will appear after analysis.")
         self.planned_lbl.setWordWrap(True)

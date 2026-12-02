@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -59,13 +60,17 @@ class SettingsPage(QWidget):
         klay.addLayout(btn_row)
         lay.addWidget(kcard)
 
-        acard, alay = make_card("Appearance")
+        acard, alay = make_card("Appearance & UI Flow")
         aform = QFormLayout()
         self.theme_combo = QComboBox()
         self.theme_combo.addItems(["dark", "light"])
         self.theme_combo.setCurrentText(self.ctx.settings.theme)
         self.theme_combo.currentTextChanged.connect(self.ctx.set_theme)
         aform.addRow("Theme:", self.theme_combo)
+        self.guided_chk = QCheckBox("Guided Mode (collapse Advanced Options drawers by default)")
+        self.guided_chk.setChecked(not self.ctx.settings.show_advanced_by_default)
+        self.guided_chk.toggled.connect(self._on_guided_toggled)
+        aform.addRow("Workflow complexity:", self.guided_chk)
         alay.addLayout(aform)
         lay.addWidget(acard)
 
@@ -156,6 +161,10 @@ class SettingsPage(QWidget):
         self.ctx.settings.kicad_cli_path = text or None
         self.ctx.settings_mgr.save()
         self.ctx.refresh_kicad()
+
+    def _on_guided_toggled(self, guided: bool) -> None:
+        self.ctx.settings.show_advanced_by_default = not guided
+        self.ctx.settings_mgr.save()
 
     def _clear_kicad(self) -> None:
         self.cli_edit.clear()

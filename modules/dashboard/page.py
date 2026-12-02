@@ -1,4 +1,4 @@
-"""Dashboard module: quick project access and KiCad status."""
+"""Dashboard module: visual project workflow strip, quick actions & workspace status."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import Callable
 
 from PySide6.QtWidgets import (
     QFileDialog,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
 from sqlalchemy import func, select
 
 from application.application_context import ApplicationContext
+from application.ui_components import EmptyStateCard, StatusBadge
 from application.ui_helpers import make_card, make_page_header
 from core.exceptions import KESError
 from database.models import CircuitBlock, Component, ValidationReport
@@ -38,15 +40,55 @@ class DashboardPage(QWidget):
         lay.addWidget(
             make_page_header(
                 "Dashboard",
-                "Complement KiCad workflows for libraries, circuit blocks, checks and outputs.",
+                "Guided engineering hub — follow each workflow stage from project setup to verified portable release.",
             )
         )
+
+        # Prompt when no KiCad project is loaded yet
+        self.empty_proj_banner = EmptyStateCard(
+            "No KiCad Project Open",
+            "Open an existing .kicad_pro or create a new scaffolded project to unlock schematic, PCB, BOM & portable export tools.",
+            "Open KiCad Project...",
+        )
+        self.empty_proj_banner.action_clicked.connect(self.browse_project)
+        lay.addWidget(self.empty_proj_banner)
+
+        # Visual Workflow Strip (5 sequential stages)
+        wf_card, wf_lay = make_card("Recommended Engineering Workflow")
+        wf_grid = QGridLayout()
+        wf_grid.setSpacing(10)
+        stages = [
+            ("1. Open / Setup", "Load or create a KiCad 10 project.", "Projects", "Open Projects"),
+            ("2. Add Parts", "Import LCSC, Vendor ZIPs or local libs.", "Add Component", "Add Component"),
+            ("3. Schematic & PCB", "Insert blocks, run ERC & inspect board.", "Schematic Assistant", "Review Schematic"),
+            ("4. BOM & Mfg", "Check pricing, Gerbers, drills & rules.", "Manufacturing", "Manufacturing"),
+            ("5. Portable Export", "Package standalone verified project ZIP.", "Portable Exporter", "Portable Export"),
+        ]
+        self._stage_badges: list[StatusBadge] = []
+        for idx, (title, desc, target, cta) in enumerate(stages):
+            sc, sl = make_card(title)
+            badge = StatusBadge("Ready" if idx == 0 else "Step", "info" if idx == 0 else "neutral")
+            self._stage_badges.append(badge)
+            d_lbl = QLabel(desc)
+            d_lbl.setWordWrap(True)
+            d_lbl.setObjectName("PageSubtitle")
+            d_lbl.setStyleSheet("background: transparent;")
+            btn = QPushButton(cta)
+            if idx == 1:
+                btn.setObjectName("Primary")
+            btn.clicked.connect(lambda _c=False, m=target: self.navigate(m))
+            sl.addWidget(badge)
+            sl.addWidget(d_lbl, 1)
+            sl.addWidget(btn)
+            wf_grid.addWidget(sc, 0, idx)
+        wf_lay.addLayout(wf_grid)
+        lay.addWidget(wf_card)
 
         top = QHBoxLayout()
         top.setSpacing(14)
 
         # KiCad status card
-        kcard, klay = make_card("KiCad Integration")
+        kcard, klay = make_card("KiCad 10 CLI Integration")
         self.kicad_label = QLabel()
         self.kicad_label.setWordWrap(True)
         self.kicad_label.setStyleSheet("background: transparent;")
@@ -62,27 +104,21 @@ class DashboardPage(QWidget):
         klay.addLayout(kbtns)
         top.addWidget(kcard, 1)
 
-        # Quick actions card
+        # Quick actions card (focused essentials)
         acard, alay = make_card("Quick Actions")
         open_btn = QPushButton("Open KiCad Project...")
         open_btn.setObjectName("Primary")
         open_btn.clicked.connect(self.browse_project)
         new_btn = QPushButton("Create New KiCad Project...")
         new_btn.clicked.connect(self.create_project_dialog)
+        add_comp_btn = QPushButton("+ Add Component (LCSC / ZIP / Local)")
+        add_comp_btn.clicked.connect(lambda: self.navigate("Add Component"))
         port_btn = QPushButton("Export Editable Portable Project...")
         port_btn.clicked.connect(lambda: self.navigate("Portable Exporter"))
-        comp_btn = QPushButton("Component Library Manager")
-        comp_btn.clicked.connect(lambda: self.navigate("Components"))
-        blk_btn = QPushButton("Circuit Block Manager")
-        blk_btn.clicked.connect(lambda: self.navigate("Circuit Blocks"))
-        calc_btn = QPushButton("Quick Engineering Calculators")
-        calc_btn.clicked.connect(lambda: self.navigate("Engineering Calculator"))
         alay.addWidget(open_btn)
         alay.addWidget(new_btn)
+        alay.addWidget(add_comp_btn)
         alay.addWidget(port_btn)
-        alay.addWidget(comp_btn)
-        alay.addWidget(blk_btn)
-        alay.addWidget(calc_btn)
         alay.addStretch()
         top.addWidget(acard, 1)
 
@@ -108,22 +144,32 @@ class DashboardPage(QWidget):
         lay.addWidget(rcard, 1)
 
         self.ctx.kicad_changed.connect(self._update_kicad)
-        self.ctx.project_changed.connect(lambda _: self.refresh_recent())
+        self.ctx.project_changed.connect(self._on_project_changed)
         self.ctx.status_message.connect(lambda _: self.refresh_metrics())
         self._update_kicad(self.ctx.kicad)
+        self._on_project_changed(self.ctx.current_project)
         self.refresh_recent()
         self.refresh_metrics()
 
+    def _on_project_changed(self, project) -> None:
+        has_proj = project is not None
+        self.empty_proj_banner.setVisible(not has_proj)
+        if has_proj:
+            self._stage_badges[0].set_status(project.name, "success")
+            for b in self._stage_badges[1:]:
+                b.set_status("Available", "info")
+        else:
+            self._stage_badges[0].set_status("Start Here", "info")
+            for b in self._stage_badges[1:]:
+                b.set_status("Project Optional", "neutral")
+        self.refresh_recent()
+
     def _update_kicad(self, inst) -> None:
         if inst is None:
-            self.kicad_label.setText(
-                "Status: Not detected.\nConfigure the path to kicad-cli in Settings."
-            )
+            self.kicad_label.setText("Status: Not detected.\nConfigure the path to kicad-cli in Settings.")
         else:
             note = "Supported target" if inst.is_supported else "Non-target major version"
-            self.kicad_label.setText(
-                f"Status: Connected ({note})\nVersion: {inst.version}\nCLI: {inst.cli_path}"
-            )
+            self.kicad_label.setText(f"Status: Connected ({note})\nVersion: {inst.version}\nCLI: {inst.cli_path}")
 
     def refresh_recent(self) -> None:
         self.recent_list.clear()

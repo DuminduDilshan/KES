@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from application.application_context import ApplicationContext
+from application.ui_components import AdvancedDrawer
 from application.ui_helpers import make_card
 from core.exceptions import KESError
 from modules.project_dependency_manager.models import (
@@ -82,6 +83,16 @@ class ExportAndValidationSubPage(QWidget):
 
         self.zip_chk = QCheckBox("Also generate deterministic .zip archive")
         self.zip_chk.setChecked(True)
+        form.addRow("", self.zip_chk)
+        llay.addLayout(form)
+
+        # Collapsible Advanced Options & Planned Rewrite Preview
+        self.advanced_drawer = AdvancedDrawer(
+            "Advanced Export Options & Planned ${KIPRJMOD} Preview",
+            expanded=self.ctx.settings.show_advanced_by_default,
+        )
+        adv_lay = self.advanced_drawer.content_layout()
+
         self.std_chk = QCheckBox("Bundle used standard KiCad symbols/footprints/3D models")
         self.std_chk.setChecked(True)
         self.std_chk.toggled.connect(self.refresh_preview)
@@ -89,16 +100,15 @@ class ExportAndValidationSubPage(QWidget):
         self.full_custom_chk.setChecked(True)
         self.partial_chk = QCheckBox("Allow partial export when blocking issues remain (labeled Partial export)")
         self.partial_chk.toggled.connect(self.refresh_preview)
-
-        form.addRow("", self.zip_chk)
-        form.addRow("", self.std_chk)
-        form.addRow("", self.full_custom_chk)
-        form.addRow("", self.partial_chk)
-        llay.addLayout(form)
+        adv_lay.addWidget(self.std_chk)
+        adv_lay.addWidget(self.full_custom_chk)
+        adv_lay.addWidget(self.partial_chk)
 
         self.preview_box = QPlainTextEdit()
         self.preview_box.setReadOnly(True)
-        llay.addWidget(self.preview_box, 1)
+        self.preview_box.setMinimumHeight(140)
+        adv_lay.addWidget(self.preview_box)
+        llay.addWidget(self.advanced_drawer, 1)
 
         self.export_btn = QPushButton("Export & Validate Portable Package")
         self.export_btn.setObjectName("Primary")

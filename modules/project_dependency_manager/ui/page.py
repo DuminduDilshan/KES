@@ -5,9 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QMessageBox, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from application.application_context import ApplicationContext
+from application.ui_components import StatusBadge, WorkflowStepper
 from application.ui_helpers import make_page_header
 from core.exceptions import KESError
 from modules.project_dependency_manager.analyzers.project_analyzer import AmbiguousProjectError
@@ -29,9 +40,10 @@ class PortableExporterPage(QWidget):
         self.session: PortablePipelineSession | None = None
         self._extra_dirs: list[Path] = []
         self._last_input: tuple[Path, Path | None] | None = None
+        self._quick_target_idx: int = 4
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
+        lay.setContentsMargins(20, 14, 20, 14)
         lay.setSpacing(10)
         lay.addWidget(
             make_page_header(
@@ -39,6 +51,28 @@ class PortableExporterPage(QWidget):
                 "Analyse schematic/PCB/3D dependencies, resolve issues with full audit trail, and export a 100% editable standalone KiCad project.",
             )
         )
+
+        # Guided Stepper + Fast-Path Status Banner
+        self.stepper = WorkflowStepper(["Select Project", "Overview", "Dependencies", "Issues", "Export"])
+        lay.addWidget(self.stepper)
+
+        banner = QFrame()
+        banner.setObjectName("Card")
+        blay = QHBoxLayout(banner)
+        blay.setContentsMargins(12, 8, 12, 8)
+        blay.setSpacing(10)
+        self.flow_badge = StatusBadge("Waiting for Scan", "neutral")
+        self.flow_lbl = QLabel("Select a project or click Scan Open Project to inspect dependencies.")
+        self.flow_lbl.setWordWrap(True)
+        self.flow_lbl.setStyleSheet("background: transparent;")
+        self.flow_action_btn = QPushButton("Jump to Export →")
+        self.flow_action_btn.setObjectName("Primary")
+        self.flow_action_btn.setVisible(False)
+        self.flow_action_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(self._quick_target_idx))
+        blay.addWidget(self.flow_badge)
+        blay.addWidget(self.flow_lbl, 1)
+        blay.addWidget(self.flow_action_btn)
+        lay.addWidget(banner)
 
         self.tabs = QTabWidget()
         self.import_sub = ImportProjectSubPage(ctx, self.run_analysis)
@@ -59,8 +93,46 @@ class PortableExporterPage(QWidget):
         self.tabs.addTab(self.deps_sub, "3. Dependencies & Libraries")
         self.tabs.addTab(self.issues_sub, "4. Issues & Resolution")
         self.tabs.addTab(self.export_sub, "5. Export & Validation")
-        self.tabs.currentChanged.connect(lambda _: self._sync_views_after_resolution())
+
+        self.stepper.step_clicked.connect(self.tabs.setCurrentIndex)
+        self.tabs.currentChanged.connect(self._on_tab_changed)
         lay.addWidget(self.tabs, 1)
+
+        self.ctx.project_changed.connect(self._sync_active_project)
+        self._sync_active_project(self.ctx.current_project)
+
+    def _sync_active_project(self, project) -> None:
+        if project is not None:
+            self.import_sub.set_input_path(project.project_file)
+
+    def _on_tab_changed(self, idx: int) -> None:
+        self.stepper.set_current_step(idx)
+        self._sync_views_after_resolution()
+
+    def _update_flow_banner(self) -> None:
+        if self.session is None:
+            self.flow_badge.set_status("Waiting for Scan", "neutral")
+            self.flow_lbl.setText("Select a project or click Analyse to inspect dependencies.")
+            self.flow_action_btn.setVisible(False)
+            return
+        blocking = sum(1 for i in self.session.bundle.issues if i.status == "open" and i.blocks_export)
+        warnings = sum(1 for i in self.session.bundle.issues if i.status == "open" and not i.blocks_export)
+        if blocking == 0:
+            self.flow_badge.set_status("Ready to Export", "success")
+            self.flow_lbl.setText(
+                f"0 blocking issues ({warnings} warning(s)). Ready for standalone portable export."
+            )
+            self._quick_target_idx = 4
+            self.flow_action_btn.setText("Jump to Export →")
+            self.flow_action_btn.setVisible(True)
+        else:
+            self.flow_badge.set_status(f"{blocking} Blocking Issue(s)", "warning")
+            self.flow_lbl.setText(
+                f"Resolve {blocking} blocking issue(s) on Step 4 before exporting a complete portable archive."
+            )
+            self._quick_target_idx = 3
+            self.flow_action_btn.setText(f"Resolve {blocking} Issue(s) →")
+            self.flow_action_btn.setVisible(True)
 
     def run_analysis(self, input_path: Path, selected_project: Path | None = None) -> None:
         if self.session is not None:
@@ -106,6 +178,7 @@ class PortableExporterPage(QWidget):
         self._last_input = (input_path, selected_project)
         self.session = session
         self._populate_all()
+        self._update_flow_banner()
         self.tabs.setCurrentWidget(self.overview_sub)
 
     def _populate_all(self) -> None:
@@ -121,6 +194,7 @@ class PortableExporterPage(QWidget):
             return
         self.deps_sub.refresh()
         self.export_sub.refresh_preview()
+        self._update_flow_banner()
 
     def _add_search_dir(self, directory: Path) -> None:
         if directory not in self._extra_dirs:

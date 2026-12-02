@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from application.application_context import ApplicationContext
+from application.ui_components import AdvancedDrawer, WorkflowStepper
 from application.ui_helpers import make_card, make_page_header
 from core import paths
 from integrations.kicad_cli import KiCadCLI
@@ -183,29 +184,27 @@ class UniversalZipImporterPage(QWidget):
         lay.setContentsMargins(0, 8, 0, 0)
         lay.setSpacing(8)
 
-        # Stage header pills / indicator
-        step_bar = QHBoxLayout()
-        self.stage_buttons: list[QPushButton] = []
-        for idx, title in enumerate(_STAGE_TITLES):
-            btn = QPushButton(title)
-            btn.setCheckable(True)
-            btn.clicked.connect(lambda _chk=False, i=idx: self.go_to_stage(i))
-            self.stage_buttons.append(btn)
-            step_bar.addWidget(btn)
-        step_bar.addStretch()
-        lay.addLayout(step_bar)
+        # Stepper indicator synced with stack
+        self.stepper = WorkflowStepper(["Archive", "Select & Preview", "Naming", "Destination & Validate", "Summary"])
+        self.stepper.step_clicked.connect(self.go_to_stage)
+        lay.addWidget(self.stepper)
 
         self.stack = QStackedWidget()
 
-        # Stage 0: File analysis + Compatibility
+        # Stage 0: Compatibility first + collapsible File Analysis table
         stage0 = QWidget()
         s0_lay = QVBoxLayout(stage0)
         s0_lay.setSpacing(10)
         self.compat_view = CompatibilityReportWidget()
         self.compat_view.convert_requested.connect(lambda: self.start_conversion())
         self.file_view = FileAnalysisView()
+        self.file_drawer = AdvancedDrawer(
+            "Inspect Extracted Archive Files",
+            expanded=self.ctx.settings.show_advanced_by_default,
+        )
+        self.file_drawer.content_layout().addWidget(self.file_view)
         s0_lay.addWidget(self.compat_view)
-        s0_lay.addWidget(self.file_view)
+        s0_lay.addWidget(self.file_drawer)
         s0_lay.addStretch()
         self.stack.addWidget(_wrap_scroll(stage0))
 
@@ -370,8 +369,7 @@ class UniversalZipImporterPage(QWidget):
 
     def _update_nav_buttons(self) -> None:
         idx = self.stack.currentIndex()
-        for i, btn in enumerate(self.stage_buttons):
-            btn.setChecked(i == idx)
+        self.stepper.set_current_step(idx)
         self.back_btn.setEnabled(idx > 0)
         self.next_btn.setEnabled(idx < self.stack.count() - 1)
 

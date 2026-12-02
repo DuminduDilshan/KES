@@ -1,4 +1,4 @@
-"""Main KES window: resizable sidebar, module stack and status bar."""
+"""Main KES window: grouped collapsible sidebar, persistent project bar, module stack & status bar."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QPushButton,
+    QScrollArea,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -19,16 +20,17 @@ from PySide6.QtWidgets import (
 
 from application.application_context import ApplicationContext
 from application.theme import stylesheet_for
+from application.ui_components import ProjectContextBar, SidebarSection
 from application.ui_helpers import PlaceholderModulePage
 from modules.ai_assistant.page import AIAssistantPage
 from modules.bom_manager.page import BOMManagerPage
 from modules.circuit_blocks.page import CircuitBlocksPage
+from modules.component_hub.page import AddComponentHubPage
 from modules.component_manager.page import ComponentManagerPage
 from modules.dashboard.page import DashboardPage
 from modules.engineering_calculator.page import EngineeringCalculatorPage
 from modules.lcsc_importer.ui.page import LCSCImporterPage
 from modules.manufacturing.page import ManufacturingPage
-from modules.universal_zip_importer.ui.zip_import_dialog import UniversalZipImporterPage
 from modules.mechanical.page import MechanicalPage
 from modules.pcb_assistant.page import PCBAssistantPage
 from modules.project_dependency_manager.ui.page import PortableExporterPage
@@ -36,6 +38,15 @@ from modules.projects.page import ProjectsPage
 from modules.reports.page import ReportsPage
 from modules.schematic_assistant.page import SchematicAssistantPage
 from modules.settings_page.page import SettingsPage
+from modules.universal_zip_importer.ui.zip_import_dialog import UniversalZipImporterPage
+
+SIDEBAR_GROUPS: list[tuple[str, list[str]]] = [
+    ("Setup", ["Dashboard", "Projects"]),
+    ("Libraries & Parts", ["Add Component", "Components", "LCSC Importer", "ZIP Importer", "Circuit Blocks"]),
+    ("Design & Review", ["Schematic Assistant", "PCB Assistant", "3D / Mechanical", "Engineering Calculator"]),
+    ("Build & Release", ["BOM Manager", "Manufacturing", "Portable Exporter"]),
+    ("Utilities", ["AI Assistant", "Reports", "Settings"]),
+]
 
 
 class KESMainWindow(QMainWindow):
@@ -43,60 +54,109 @@ class KESMainWindow(QMainWindow):
         super().__init__()
         self.ctx = ctx
         self.setWindowTitle("KiCad Engineering Suite")
-        self.resize(1320, 820)
+        self.resize(1340, 840)
 
         self._pages_by_name: dict[str, QWidget] = {}
         self._buttons_by_name: dict[str, QPushButton] = {}
+        self._sections: list[SidebarSection] = []
         self._button_group = QButtonGroup(self)
         self._button_group.setExclusive(True)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setChildrenCollapsible(False)
 
-        # Sidebar
+        # Sidebar container with grouped collapsible workflow sections
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setMinimumWidth(190)
-        sidebar.setMaximumWidth(300)
+        sidebar.setMinimumWidth(205)
+        sidebar.setMaximumWidth(310)
         sb_lay = QVBoxLayout(sidebar)
-        sb_lay.setContentsMargins(0, 4, 0, 10)
+        sb_lay.setContentsMargins(0, 4, 0, 8)
         sb_lay.setSpacing(2)
 
         brand = QLabel("KiCad Engineering Suite")
         brand.setObjectName("BrandTitle")
-        sub = QLabel("KES v2.2")
+        sub = QLabel("KES v2.3")
         sub.setObjectName("BrandSub")
         self.brand_sub = sub
         sb_lay.addWidget(brand)
         sb_lay.addWidget(sub)
 
         self.nav_filter = QLineEdit()
-        self.nav_filter.setPlaceholderText("Filter modules...")
+        self.nav_filter.setPlaceholderText("Filter modules (Ctrl+K)...")
         self.nav_filter.textChanged.connect(self._filter_sidebar)
         filter_wrap = QWidget()
         fw_lay = QVBoxLayout(filter_wrap)
-        fw_lay.setContentsMargins(10, 0, 10, 8)
+        fw_lay.setContentsMargins(10, 0, 10, 6)
         fw_lay.addWidget(self.nav_filter)
         sb_lay.addWidget(filter_wrap)
 
+        nav_scroll = QScrollArea()
+        nav_scroll.setWidgetResizable(True)
+        nav_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        nav_host = QWidget()
+        nav_host.setObjectName("Sidebar")
+        nav_lay = QVBoxLayout(nav_host)
+        nav_lay.setContentsMargins(0, 0, 0, 6)
+        nav_lay.setSpacing(2)
+
         self.pages = QStackedWidget()
-        pages_spec = self._build_pages(extra_pages or {})
-        for name, widget in pages_spec:
+        pages_spec = dict(self._build_pages(extra_pages or {}))
+        assigned: set[str] = set()
+
+        for group_title, member_names in SIDEBAR_GROUPS:
+            sec = SidebarSection(group_title, expanded=True)
+            for name in member_names:
+                widget = pages_spec.get(name)
+                if widget is None:
+                    continue
+                assigned.add(name)
+                btn = QPushButton(name)
+                btn.setCheckable(True)
+                btn.clicked.connect(lambda _checked=False, m=name: self.open_module(m))
+                self._button_group.addButton(btn)
+                sec.add_button(name, btn)
+                self.pages.addWidget(widget)
+                self._pages_by_name[name] = widget
+                self._buttons_by_name[name] = btn
+            self._sections.append(sec)
+            nav_lay.addWidget(sec)
+
+        # Fallback for any extra/custom module not explicitly listed in SIDEBAR_GROUPS
+        for name, widget in pages_spec.items():
+            if name in assigned:
+                continue
             btn = QPushButton(name)
             btn.setCheckable(True)
             btn.clicked.connect(lambda _checked=False, m=name: self.open_module(m))
             self._button_group.addButton(btn)
-            sb_lay.addWidget(btn)
+            nav_lay.addWidget(btn)
             self.pages.addWidget(widget)
             self._pages_by_name[name] = widget
             self._buttons_by_name[name] = btn
 
-        sb_lay.addStretch()
+        nav_lay.addStretch()
+        nav_scroll.setWidget(nav_host)
+        sb_lay.addWidget(nav_scroll, 1)
+
+        # Right workspace pane: persistent ProjectContextBar + stacked module views
+        right_pane = QWidget()
+        right_lay = QVBoxLayout(right_pane)
+        right_lay.setContentsMargins(0, 0, 0, 0)
+        right_lay.setSpacing(0)
+        self.project_bar = ProjectContextBar(self.ctx, self.open_module)
+        self.project_bar.open_project_requested.connect(
+            lambda: self._pages_by_name["Dashboard"].browse_project()  # type: ignore[attr-defined]
+        )
+        right_lay.addWidget(self.project_bar)
+        right_lay.addWidget(self.pages, 1)
+
         splitter.addWidget(sidebar)
-        splitter.addWidget(self.pages)
+        splitter.addWidget(right_pane)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([220, 1100])
+        splitter.setSizes([230, 1110])
         self.setCentralWidget(splitter)
 
         # Status bar
@@ -134,36 +194,7 @@ class KESMainWindow(QMainWindow):
         return list(self._pages_by_name.keys())
 
     def _build_pages(self, extra: dict[str, QWidget]) -> list[tuple[str, QWidget]]:
-        placeholders = {
-            "Components": ("v0.2", "Import, search, preview and register symbol, footprint and 3D libraries."),
-            "Circuit Blocks": ("v0.3", "Reusable verified hierarchical schematic blocks with dependency checks."),
-            "Schematic Assistant": ("v0.4", "Symbol search, block insertion, annotation assistance and ERC review."),
-            "PCB Assistant": ("v0.6", "Board dimension review, unrouted net reports and DRC viewer."),
-            "Engineering Calculator": ("v0.5", "Calculators with explicit equations, units, tolerances and assumptions."),
-            "BOM Manager": ("v0.7", "Schematic BOM grouping, missing-MPN checks, dated pricing and XLSX/CSV export."),
-            "AI Assistant": ("v0.8", "Optional datasheet extraction with page citations and gated proposals."),
-            "3D / Mechanical": ("v0.9", "3D model checks, heights and STEP export."),
-            "Manufacturing": ("v0.9", "Pre-flight ERC/DRC, Gerbers, drills, positions and release archive."),
-            "Reports": ("v0.4+", "History of ERC, DRC, backup and manufacturing validation reports."),
-        }
-        order = [
-            "Dashboard",
-            "Projects",
-            "Portable Exporter",
-            "Components",
-            "LCSC Importer",
-            "ZIP Importer",
-            "Circuit Blocks",
-            "Schematic Assistant",
-            "PCB Assistant",
-            "Engineering Calculator",
-            "BOM Manager",
-            "AI Assistant",
-            "3D / Mechanical",
-            "Manufacturing",
-            "Reports",
-            "Settings",
-        ]
+        order = [name for _, names in SIDEBAR_GROUPS for name in names]
         built: list[tuple[str, QWidget]] = []
         for name in order:
             if name in extra:
@@ -172,6 +203,8 @@ class KESMainWindow(QMainWindow):
                 built.append((name, DashboardPage(self.ctx, self.open_module)))
             elif name == "Projects":
                 built.append((name, ProjectsPage(self.ctx, navigate=self.open_module)))
+            elif name == "Add Component":
+                built.append((name, AddComponentHubPage(self.ctx, navigate=self.open_module)))
             elif name == "Portable Exporter":
                 built.append((name, PortableExporterPage(self.ctx)))
             elif name == "Components":
@@ -201,28 +234,32 @@ class KESMainWindow(QMainWindow):
             elif name == "Settings":
                 built.append((name, SettingsPage(self.ctx)))
             else:
-                ms, desc = placeholders[name]
-                built.append((name, PlaceholderModulePage(name, ms, desc)))
+                built.append((name, PlaceholderModulePage(name, "v2.3", "")))
         return built
 
     def open_module(self, name: str) -> None:
         widget = self._pages_by_name[name]
         self.pages.setCurrentWidget(widget)
         self._buttons_by_name[name].setChecked(True)
+        for sec in self._sections:
+            if sec.contains_module(name):
+                sec.set_expanded(True, user_initiated=False)
 
     def _filter_sidebar(self, text: str) -> None:
-        q = text.strip().lower()
-        for name, btn in self._buttons_by_name.items():
-            btn.setVisible(not q or q in name.lower())
+        for sec in self._sections:
+            sec.apply_filter(text)
 
     def _apply_theme(self, theme: str) -> None:
         self.setStyleSheet(stylesheet_for(theme))
+        self.project_bar.refresh_state()
 
     def _on_project_changed(self, project) -> None:
         self.project_status.setText(f"Project: {project.name}" if project else "Project: none")
+        self.project_bar.refresh_state()
 
     def _on_kicad_changed(self, inst) -> None:
         self.kicad_status.setText(f"KiCad: {inst.version}" if inst else "KiCad: not found")
+        self.project_bar.refresh_state()
 
     def _restore_geometry(self) -> None:
         raw = self.ctx.settings.window_geometry

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from application.ui_components import AdvancedDrawer
 from application.ui_helpers import make_card
 from modules.universal_zip_importer.models import (
     ComponentSelection,
@@ -48,7 +49,26 @@ class NamingEditorWidget(QWidget):
 
         card, lay = make_card("Step 6 — Component Naming & Metadata Customization")
 
-        # Presets & template row
+        # Guided essential grid (always visible)
+        ess_grid = QGridLayout()
+        ess_grid.setHorizontalSpacing(10)
+        ess_grid.setVerticalSpacing(6)
+        ess_grid.addWidget(QLabel("Field"), 0, 0)
+        ess_grid.addWidget(QLabel("Customized Name (Editable)"), 0, 1)
+        ess_grid.addWidget(QLabel("Original from ZIP"), 0, 2)
+        ess_grid.addWidget(QLabel("Check"), 0, 3)
+        self.sym_name_edit = self._add_row(ess_grid, 1, "Symbol Name:", "symbol_name")
+        self.fp_name_edit = self._add_row(ess_grid, 2, "Footprint Name:", "footprint_name")
+        self.mdl_name_edit = self._add_row(ess_grid, 3, "3D Model Base Name:", "model_base_name")
+        ess_grid.setColumnStretch(1, 3)
+        ess_grid.setColumnStretch(2, 2)
+        ess_grid.setColumnStretch(3, 2)
+        lay.addLayout(ess_grid)
+
+        # Collapsible Advanced Drawer for templates, library nicknames & secondary metadata
+        self.advanced_drawer = AdvancedDrawer("Advanced Naming, Templates & Metadata", expanded=False)
+        adv_lay = self.advanced_drawer.content_layout()
+
         top = QHBoxLayout()
         top.addWidget(QLabel("Preset:"))
         self.preset_combo = QComboBox()
@@ -69,7 +89,7 @@ class NamingEditorWidget(QWidget):
         self.restore_btn.clicked.connect(lambda: self.restore_original())
         top.addWidget(self.apply_tpl_btn)
         top.addWidget(self.restore_btn)
-        lay.addLayout(top)
+        adv_lay.addLayout(top)
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
@@ -80,28 +100,26 @@ class NamingEditorWidget(QWidget):
         grid.addWidget(QLabel("Check"), 0, 3)
 
         self.sym_lib_edit = self._add_row(grid, 1, "Symbol Library:", "symbol_library")
-        self.sym_name_edit = self._add_row(grid, 2, "Symbol Name:", "symbol_name")
-        self.fp_lib_edit = self._add_row(grid, 3, "Footprint Library:", "footprint_library")
-        self.fp_name_edit = self._add_row(grid, 4, "Footprint Name:", "footprint_name")
-        self.mdl_name_edit = self._add_row(grid, 5, "3D Model Base Name:", "model_base_name")
-        self.ds_name_edit = self._add_row(grid, 6, "Datasheet Base Name:", "datasheet_name")
-        self.ref_edit = self._add_row(grid, 7, "Reference Prefix:", "reference_prefix")
-        self.val_edit = self._add_row(grid, 8, "Default Value:", "default_value")
-        self.mfr_edit = self._add_row(grid, 9, "Manufacturer:", "manufacturer")
-        self.mpn_edit = self._add_row(grid, 10, "MPN / Part Number:", "mpn")
-        self.desc_edit = self._add_row(grid, 11, "Description:", "description")
+        self.fp_lib_edit = self._add_row(grid, 2, "Footprint Library:", "footprint_library")
+        self.ds_name_edit = self._add_row(grid, 3, "Datasheet Base Name:", "datasheet_name")
+        self.ref_edit = self._add_row(grid, 4, "Reference Prefix:", "reference_prefix")
+        self.val_edit = self._add_row(grid, 5, "Default Value:", "default_value")
+        self.mfr_edit = self._add_row(grid, 6, "Manufacturer:", "manufacturer")
+        self.mpn_edit = self._add_row(grid, 7, "MPN / Part Number:", "mpn")
+        self.desc_edit = self._add_row(grid, 8, "Description:", "description")
 
         grid.setColumnStretch(1, 3)
         grid.setColumnStretch(2, 2)
         grid.setColumnStretch(3, 2)
-        lay.addLayout(grid)
+        adv_lay.addLayout(grid)
+        lay.addWidget(self.advanced_drawer)
 
         self.orig_labels: dict[str, QLabel] = {
-            "symbol_library": self._orig_lbls[0],
-            "symbol_name": self._orig_lbls[1],
-            "footprint_library": self._orig_lbls[2],
-            "footprint_name": self._orig_lbls[3],
-            "model_base_name": self._orig_lbls[4],
+            "symbol_name": self._orig_lbls[0],
+            "footprint_name": self._orig_lbls[1],
+            "model_base_name": self._orig_lbls[2],
+            "symbol_library": self._orig_lbls[3],
+            "footprint_library": self._orig_lbls[4],
             "datasheet_name": self._orig_lbls[5],
             "reference_prefix": self._orig_lbls[6],
             "default_value": self._orig_lbls[7],
