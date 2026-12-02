@@ -108,9 +108,13 @@ class ComponentManagerPage(QWidget):
         lcsc_btn = QPushButton("Import from LCSC...")
         lcsc_btn.setEnabled(self._navigate is not None)
         lcsc_btn.clicked.connect(lambda: self._navigate("LCSC Importer") if self._navigate else None)
+        zip_btn = QPushButton("Import from ZIP...")
+        zip_btn.setEnabled(self._navigate is not None)
+        zip_btn.clicked.connect(lambda: self._navigate("ZIP Importer") if self._navigate else None)
         top.addWidget(self.search_edit, 1)
         top.addWidget(self.exact_chk)
         top.addWidget(lcsc_btn)
+        top.addWidget(zip_btn)
         top.addWidget(import_btn)
         root.addLayout(top)
 

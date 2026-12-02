@@ -28,6 +28,7 @@ from modules.dashboard.page import DashboardPage
 from modules.engineering_calculator.page import EngineeringCalculatorPage
 from modules.lcsc_importer.ui.page import LCSCImporterPage
 from modules.manufacturing.page import ManufacturingPage
+from modules.universal_zip_importer.ui.zip_import_dialog import UniversalZipImporterPage
 from modules.mechanical.page import MechanicalPage
 from modules.pcb_assistant.page import PCBAssistantPage
 from modules.project_dependency_manager.ui.page import PortableExporterPage
@@ -63,7 +64,7 @@ class KESMainWindow(QMainWindow):
 
         brand = QLabel("KiCad Engineering Suite")
         brand.setObjectName("BrandTitle")
-        sub = QLabel("KES v2.1")
+        sub = QLabel("KES v2.2")
         sub.setObjectName("BrandSub")
         self.brand_sub = sub
         sb_lay.addWidget(brand)
@@ -151,6 +152,7 @@ class KESMainWindow(QMainWindow):
             "Portable Exporter",
             "Components",
             "LCSC Importer",
+            "ZIP Importer",
             "Circuit Blocks",
             "Schematic Assistant",
             "PCB Assistant",
@@ -176,6 +178,8 @@ class KESMainWindow(QMainWindow):
                 built.append((name, ComponentManagerPage(self.ctx, navigate=self.open_module)))
             elif name == "LCSC Importer":
                 built.append((name, LCSCImporterPage(self.ctx)))
+            elif name == "ZIP Importer":
+                built.append((name, UniversalZipImporterPage(self.ctx)))
             elif name == "Circuit Blocks":
                 built.append((name, CircuitBlocksPage(self.ctx)))
             elif name == "Schematic Assistant":

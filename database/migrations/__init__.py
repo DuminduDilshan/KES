@@ -80,6 +80,10 @@ def _v8_lcsc_importer(conn: Connection) -> None:
     models.Base.metadata.create_all(conn, tables=[models.LCSCImportRecord.__table__])
 
 
+def _v9_universal_zip_importer(conn: Connection) -> None:
+    models.Base.metadata.create_all(conn, tables=[models.ZipImportRecord.__table__])
+
+
 MIGRATIONS = [
     (1, _v1_foundation),
     (2, _v2_component_manager),
@@ -89,4 +93,5 @@ MIGRATIONS = [
     (6, _v6_datasheet_assistant),
     (7, _v7_portable_exporter),
     (8, _v8_lcsc_importer),
+    (9, _v9_universal_zip_importer),
 ]

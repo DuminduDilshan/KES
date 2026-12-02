@@ -335,3 +335,24 @@ class LCSCImportRecord(Base):
     mpn: Mapped[str] = mapped_column(String(255), default="")
     warnings_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ------------------ KES v2.2: Universal ZIP Component Importer
+class ZipImportRecord(Base):
+    __tablename__ = "zip_imports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_zip: Mapped[str] = mapped_column(String(1024), index=True)
+    archive_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    scope: Mapped[str] = mapped_column(String(32))
+    compatibility_class: Mapped[str] = mapped_column(String(64))
+    symbol_library: Mapped[str] = mapped_column(String(255), default="")
+    symbol_name: Mapped[str] = mapped_column(String(255), default="")
+    footprint_library: Mapped[str] = mapped_column(String(255), default="")
+    footprint_name: Mapped[str] = mapped_column(String(255), default="")
+    model_names_json: Mapped[str] = mapped_column(Text, default="[]")
+    library_root: Mapped[str] = mapped_column(String(1024))
+    manifest_path: Mapped[str] = mapped_column(String(1024))
+    converter_used: Mapped[str] = mapped_column(String(255), default="")
+    warnings_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
